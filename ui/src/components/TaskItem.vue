@@ -51,7 +51,7 @@
     </label>
     <div v-show="!actionsDismissed" ref="taskMeta" class="task-meta" :style="overlayStyle" :inert="actionsDismissed">
       <div class="task-meta-labels">
-        <span v-if="showScheduledDate" class="task-date">{{ task.scheduledDate }}</span>
+        <span v-if="displayedSchedule" class="task-date">{{ displayedSchedule }}</span>
         <span v-if="creationDate" class="task-date" :title="`Created ${creationDate}`">{{ creationDate }}</span>
         <span v-if="showOwnerPerson && task.ownerPersonName" class="task-context">{{ task.ownerPersonName }}</span>
         <span v-if="task.originLabel" class="task-context">{{ task.originLabel }}</span>
@@ -238,7 +238,7 @@ import { hoveredGroupTaskId } from "../services/taskGroupHover.js";
 import { privacyMode, privacyPresentationKey, revealedPrivateTask, revealPrivateTask } from "../composables/usePrivacy.js";
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import { categoryPickerDays } from "../utils/categoryUtils.js";
-import { formatDateKey } from "../utils/dateUtils.js";
+import { formatDateKey, scheduledDateLabel } from "../utils/dateUtils.js";
 import { isTaskDrag, TASK_DRAG_TYPE, taskDropPosition } from "../utils/taskDrag.js";
 import { taskGroup, taskGroupActions } from "../utils/taskGroups.js";
 import { createTaskActionDismissal } from "../utils/taskActionDismissal.js";
@@ -559,8 +559,12 @@ function positionTaskOverlay() {
   const container = root.closest('.list-card, .person-task-list, .search-results, .history-view');
   const bounds = container?.getBoundingClientRect() || { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   const left = Math.max(0, bounds.left, rect.left);
-  const right = Math.min(innerWidth, bounds.right - (container ? container.offsetWidth - container.clientWidth : 0), rect.right);
+  let right = Math.min(innerWidth, bounds.right - (container ? container.offsetWidth - container.clientWidth : 0), rect.right);
   const top = Math.max(0, rect.top - taskMeta.value.getBoundingClientRect().height);
+  const maximize = container?.querySelector?.('.column-header .task-icon-button')?.getBoundingClientRect();
+  if (maximize && top < maximize.bottom && rect.top > maximize.top && maximize.right > left) {
+    right = Math.min(right, maximize.left - 2);
+  }
   const nextStyle = {
     left: `${left}px`, top: `${top}px`, width: `${Math.max(0, right - left)}px`,
     display: right <= left || rect.bottom < bounds.top || rect.top > Math.min(innerHeight, bounds.bottom) ? 'none' : ''
@@ -641,9 +645,10 @@ const hasSubcontent = computed(() => {
   return hasContent || forceSubcontent.value || contentFocused.value;
 });
 
-const showScheduledDate = computed(
-  () => !!props.task.scheduledDate && props.task.scheduledDate !== "no-date"
-);
+const displayedSchedule = computed(() => {
+  const schedule = props.task.scheduledDate;
+  return schedule === "no-date" ? null : scheduledDateLabel(schedule);
+});
 const creationDate = computed(() => {
   if (props.task.page !== 'people:main' || !Number.isFinite(props.task.createdAt)) return null;
   return formatDateKey(new Date(props.task.createdAt));
@@ -950,8 +955,8 @@ const handleDragStart = (event) => {
   event.dataTransfer?.setData(TASK_DRAG_TYPE, props.task.id);
   closeTaskMenus();
   const bracketDrag = event.target?.closest?.(".task-group-handle");
-  if (bracketDrag) selectGroup(false);
-  const tasks = bracketDrag ? groupMembers.value : taskClipboard.actionTasks(props.task);
+  if (bracketDrag && !groupSelected.value) selectGroup(false);
+  const tasks = taskClipboard.actionTasks(props.task);
   props.onDragStart(props.task, event, tasks);
 };
 
@@ -1032,8 +1037,8 @@ const setCategory = async (category) => {
   if (props.readOnly || !props.onSetCategory) {
     return;
   }
-  closeTaskMenus();
   const tasks = taskClipboard.actionTasks(props.task);
+  closeTaskMenus();
   try { await props.onSetCategory(tasks.length > 1 ? tasks : props.task, category); }
   catch (error) { window.alert(error?.message || "Could not move the task."); }
 };

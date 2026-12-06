@@ -136,7 +136,8 @@ public sealed record MaintenanceStatus(
 
 public sealed record HistoryDayStat(
     string Date,
-    int Count
+    int Count,
+    int PendingCount = 0
 );
 
 public sealed record HistoryGroup(
@@ -144,7 +145,10 @@ public sealed record HistoryGroup(
     IReadOnlyList<TaskItem> Tasks
 );
 
+public sealed record HistoryCursor(long CompletedAt, string TaskId);
+
 public sealed record HistoryResponse(
-    IReadOnlyList<HistoryDayStat> Stats,
-    IReadOnlyList<HistoryGroup> Groups
+    IReadOnlyList<HistoryDayStat>? Stats,
+    IReadOnlyList<HistoryGroup> Groups,
+    HistoryCursor? NextCursor
 );

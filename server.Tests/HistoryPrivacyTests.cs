@@ -6,6 +6,44 @@ namespace Glance.Server.Tests;
 public sealed class HistoryPrivacyTests
 {
     [Fact]
+    public async Task HistoryPagesHaveStableBoundariesAndCanStartAtASearchResult()
+    {
+        await using var app = TestAppFixture.Create();
+        var ids = new List<string>();
+        for (var index = 0; index < 31; index++)
+        {
+            var created = await app.Tasks.CreateTaskAsync(new(TaskPages.DashboardNew,
+                TestAppFixture.CreateTitle($"Task {index}"), TestAppFixture.CreateContent("Body"), index, null, null), default);
+            ids.Add(created.TaskId);
+        }
+
+        var completedAt = EndpointHelpers.GetStartOfToday();
+        await using (var connection = new SqliteConnection(app.Paths.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE tasks SET completed_at = $completedAt;";
+            command.Parameters.AddWithValue("$completedAt", completedAt);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var expected = ids.OrderDescending(StringComparer.Ordinal).ToArray();
+        var first = await app.Tasks.GetHistoryTasksAsync(default, limit: 24);
+        Assert.Equal(expected.Take(24), first.Select(task => task.Id));
+        var second = await app.Tasks.GetHistoryTasksAsync(default, limit: 24, cursor: new(completedAt, first[^1].Id));
+        Assert.Equal(expected.Skip(24), second.Select(task => task.Id));
+
+        var anchor = await app.Tasks.GetHistoryCursorAsync(expected[26], default);
+        Assert.Equal(new HistoryCursor(completedAt, expected[26]), anchor);
+        var focused = await app.Tasks.GetHistoryTasksAsync(default, limit: 24, cursor: anchor, includeCursor: true);
+        Assert.Equal(expected.Skip(26), focused.Select(task => task.Id));
+        Assert.Equal(ids.Count, (await app.Tasks.GetHistoryStatsAsync(completedAt, default)).Sum(day => day.Count));
+
+        await app.Tasks.SetCompletionAsync(expected[26], false, default);
+        Assert.Null(await app.Tasks.GetHistoryCursorAsync(expected[26], default));
+    }
+
+    [Fact]
     public async Task Migration006AddsDefaultsWithoutChangingExistingDocumentsOrDates()
     {
         await using var app = TestAppFixture.Create();
@@ -55,11 +93,16 @@ public sealed class HistoryPrivacyTests
             }
         }
         var before = await app.Tasks.GetHistoryStatsAsync(start - 86400000, default);
+        Assert.All(before, day => Assert.Equal(3, day.PendingCount));
         Assert.Equal(3, await app.Tasks.ArchivePreviousCompletionsAsync(start, default));
+        var afterRollover = await app.Tasks.GetHistoryStatsAsync(start - 86400000, default);
+        Assert.Equal(before.Select(day => (day.Date, day.Count)), afterRollover.Select(day => (day.Date, day.Count)));
+        Assert.Equal(new[] { 0, 3 }, afterRollover.Select(day => day.PendingCount));
         Assert.Equal(0, await app.Tasks.ArchivePreviousCompletionsAsync(start, default));
         Assert.Equal(3, await app.Tasks.MoveCompletedToHistoryAsync(start, default));
         Assert.Equal(0, await app.Tasks.MoveCompletedToHistoryAsync(start, default));
-        Assert.Equal(before, await app.Tasks.GetHistoryStatsAsync(start - 86400000, default));
+        var afterManualMove = await app.Tasks.GetHistoryStatsAsync(start - 86400000, default);
+        Assert.Equal(before.Select(day => day with { PendingCount = 0 }), afterManualMove);
         var history = await app.Tasks.GetHistoryTasksAsync(default);
         Assert.Equal(6, history.Count);
         Assert.All(history, task => {

@@ -73,6 +73,7 @@ body { font-size: var(--font-size-body); font-synthesis: none; }
   font-size: var(--font-size-meta); font-weight: 400;
 }
 #app .ProseMirror { font-family: var(--font-ui); font-size: var(--font-size-body); font-weight: 400; font-style: normal; line-height: var(--line-height-body); letter-spacing: 0; font-synthesis: none; }
+#app .ProseMirror .checked-subcontent-line { text-decoration: line-through; }
 #app .tag-menu-row input[type="color"] { width: 32px; height: 16px; padding: 1px; }
 
 #app :is(strong, b, em):not(.ProseMirror *) { font-weight: 400; font-style: normal; }

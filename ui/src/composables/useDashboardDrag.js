@@ -1,14 +1,15 @@
-import { planningWeekDays } from "../utils/categoryUtils.js";
+import { planningWeekDays, relativeWeekStart } from "../utils/categoryUtils.js";
+import { formatDateKey, parseWeekSchedule } from "../utils/dateUtils.js";
 import { ref } from "vue";
 import { DASHBOARD_MAIN_PAGE, DASHBOARD_NEW_PAGE } from "../utils/pageConstants.js";
 import { isTaskDrag, taskDropPositions } from "../utils/taskDrag.js";
-import { detachBeforeMove, incompleteTaskGroup, taskGroupDrop } from "../utils/taskGroups.js";
+import { taskGroupDrop } from "../utils/taskGroups.js";
 
 export const useDashboardDrag = (options) => {
   const activeTab = options?.activeTab;
   const dashboardColumnsRef = options?.dashboardColumnsRef;
   const getCategoryTasks = options?.getCategoryTasks;
-  const taskGroupRows = options?.taskGroupRows || (() => []);
+  const taskGroupRows = options?.taskGroupRows || (task => task ? [task] : []);
   const findTaskById = options?.findTaskById;
   const applyTaskMove = options?.applyTaskMove;
   const applyTaskMoves = options?.applyTaskMoves;
@@ -23,13 +24,18 @@ export const useDashboardDrag = (options) => {
   const setDragOver = (taskId, position) => {
     dragOverDay.value = null;
     hoveredTaskId = taskId;
-    if (!dragState.value || dragState.value.ids.includes(taskId)) {
+    if (!dragState.value) {
       dragOver.value = { id: null, position: "before" };
       return;
     }
     const task = findTaskById?.(taskId);
     const rows = taskGroupRows(task);
-    const drop = taskGroupDrop(rows, task, position || "before", draggedTasks(), taskGroupRows);
+    const tasks = draggedTasks();
+    if (!tasks.length || (dragState.value.ids.includes(taskId) && tasks.every(row => rows.some(item => item.id === row.id)))) {
+      dragOver.value = { id: null, position: "before" };
+      return;
+    }
+    const drop = taskGroupDrop(rows, task, position || "before", tasks);
     dragOver.value = drop ? { id: drop.task?.id ?? taskId, position: drop.position } : { id: null, position: "before" };
   };
 
@@ -40,11 +46,19 @@ export const useDashboardDrag = (options) => {
     }
   };
 
-  const setWeekdayDragOver = (dateKey, event) => {
+  const isWeekdayTarget = (categoryId, dateKey) => {
+    const hasTasks = () => (getCategoryTasks?.(DASHBOARD_MAIN_PAGE, categoryId) || [])
+      .some(task => task.scheduledDate === dateKey);
+    const week = parseWeekSchedule(dateKey);
+    if (week) return categoryId === `week-${formatDateKey(week)}`
+      && ([1, 2].some(offset => +week === +relativeWeekStart(offset)) || hasTasks());
+    return planningWeekDays().some(day => day.dateKey === dateKey && (!day.isPast || hasTasks()));
+  };
+
+  const setWeekdayDragOver = (dateKey, event, categoryId) => {
     if (!dragState.value || !isTaskDrag(event)) return;
     dragOver.value = { id: null, position: "before" };
-    dragOverDay.value = !incompleteTaskGroup(draggedTasks(event), taskGroupRows)
-      && planningWeekDays().some(day => day.dateKey === dateKey && !day.isPast) ? dateKey : null;
+    dragOverDay.value = isWeekdayTarget(categoryId, dateKey) ? dateKey : null;
   };
 
   const clearWeekdayDragOver = (dateKey, event) => {
@@ -77,35 +91,32 @@ export const useDashboardDrag = (options) => {
     return tasks.every(Boolean) ? tasks : [];
   };
 
-  const applyDrop = (tasks, categoryId, previous, next, date) => {
+  const applyDrop = (tasks, categoryId, previous, next, date, targetId) => {
     const positions = taskDropPositions(tasks.length, previous, next);
-    return tasks.length === 1 ? applyTaskMove?.(tasks[0], categoryId, positions[0], date)
-      : applyTaskMoves?.(tasks, categoryId, positions, date);
+    const target = targetId ? [targetId] : [];
+    return tasks.length === 1 ? applyTaskMove?.(tasks[0], categoryId, positions[0], date, ...target)
+      : applyTaskMoves?.(tasks, categoryId, positions, date, ...target);
   };
 
   const dropOnTask = async (targetTask, categoryId, event) => {
     const tasks = draggedTasks(event);
     const ids = new Set(tasks.map(task => task.id));
-    if (!tasks.length || ids.has(targetTask.id)) {
-      return;
-    }
-    const day = planningWeekDays().find(day => day.dateKey === targetTask.scheduledDate);
-    if (day?.isPast && tasks.some(task => task.scheduledDate !== targetTask.scheduledDate)) return;
-
+    if (!tasks.length) return;
     const dropPosition = hoveredTaskId === targetTask.id && dragOver.value.id ? dragOver.value.position : "before";
-    const drop = taskGroupDrop(taskGroupRows(targetTask), targetTask, dropPosition, tasks, taskGroupRows);
-    if (!drop) throw new Error(detachBeforeMove);
+    const drop = taskGroupDrop(taskGroupRows(targetTask), targetTask, dropPosition, tasks);
     const list = getCategoryTasks?.(targetTask.page, categoryId) || [];
-    const filtered = list.filter((item) => !ids.has(item.id) && (!categoryId?.startsWith("week-") || item.scheduledDate === targetTask.scheduledDate));
+    const filtered = list.filter(item => !categoryId?.startsWith("week-") || item.scheduledDate === targetTask.scheduledDate);
+    // A selected row can still anchor a date change for tasks from other days.
+    if (ids.has(targetTask.id) && tasks.every(task => filtered.some(row => row.id === task.id))) return;
     const targetIndex = filtered.findIndex((item) => item.id === drop.task.id);
     if (targetIndex < 0) {
       return;
     }
-    const before = drop.position === "before";
-    const prev = before ? (targetIndex > 0 ? filtered[targetIndex - 1] : null) : filtered[targetIndex];
-    const next = before ? filtered[targetIndex] : (targetIndex + 1 < filtered.length ? filtered[targetIndex + 1] : null);
+    const boundary = targetIndex + (drop.position === "after" ? 1 : 0);
+    const prev = filtered.slice(0, boundary).findLast(row => !ids.has(row.id));
+    const next = filtered.slice(boundary).find(row => !ids.has(row.id));
     const scheduledDateOverride = categoryId?.startsWith("week-") ? targetTask.scheduledDate : null;
-    await applyDrop(tasks, categoryId, prev, next, scheduledDateOverride);
+    await applyDrop(tasks, categoryId, prev, next, scheduledDateOverride, targetTask.groupId ? targetTask.id : null);
   };
 
   const dropOnCategory = async (categoryId, page, event, scheduledDateOverride = null) => {
@@ -114,9 +125,9 @@ export const useDashboardDrag = (options) => {
     if (!tasks.length) {
       return;
     }
-    if (incompleteTaskGroup(tasks, taskGroupRows)) throw new Error(detachBeforeMove);
     const ids = new Set(tasks.map(task => task.id));
-    const list = getCategoryTasks?.(page, categoryId).filter((item) => !ids.has(item.id) && (!scheduledDateOverride || item.scheduledDate === scheduledDateOverride));
+    const list = (getCategoryTasks?.(page, categoryId) || [])
+      .filter(item => !ids.has(item.id) && (!scheduledDateOverride || item.scheduledDate === scheduledDateOverride));
     await applyDrop(tasks, categoryId, list.at(-1), null, scheduledDateOverride);
   };
 
@@ -127,7 +138,7 @@ export const useDashboardDrag = (options) => {
 
   const dropOnWeekdayFromView = (categoryId, scheduledDate, event) => {
     dragOverDay.value = null;
-    if (!planningWeekDays().some(day => day.dateKey === scheduledDate && !day.isPast)) return;
+    if (!isWeekdayTarget(categoryId, scheduledDate)) return;
     return dropOnCategoryFromView(categoryId, event, scheduledDate);
   };
 

@@ -435,14 +435,18 @@ public sealed partial class TaskRepository
         return tasks;
     }
 
-    public async Task<IReadOnlyList<TaskItem>> GetHistoryTasksAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TaskItem>> GetHistoryTasksAsync(
+        CancellationToken cancellationToken, int limit = -1, HistoryCursor? cursor = null, bool includeCursor = false)
     {
         var tasks = new List<TaskItem>();
         await using var connection = new SqliteConnection(_paths.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = """
+        var cursorFilter = cursor is null ? "" : includeCursor
+            ? "AND (t.completed_at, t.id) <= ($completedAt, $cursorId)"
+            : "AND (t.completed_at, t.id) < ($completedAt, $cursorId)";
+        command.CommandText = $"""
             SELECT t.id, t.page, t.title, t.title_json, t.content_json, t.position, t.created_at, t.updated_at, t.completed_at, t.scheduled_date, t.recurrence_json,
                    t.owner_person_id, p.display_name, t.status_input_at, t.origin_label,
                    EXISTS(SELECT 1 FROM task_send_events e WHERE e.source_task_id = t.id AND e.sent_at > COALESCE(t.send_marker_dismissed_at, 0)), t.is_private, t.history_archived_at, t.group_id
@@ -450,8 +454,17 @@ public sealed partial class TaskRepository
             LEFT JOIN people p ON p.id = t.owner_person_id
             WHERE t.completed_at IS NOT NULL
               AND t.deleted_at IS NULL
-            ORDER BY t.completed_at DESC;
+              {cursorFilter}
+            ORDER BY t.completed_at DESC, t.id DESC
+            LIMIT $limit;
             """;
+
+        command.Parameters.AddWithValue("$limit", limit);
+        if (cursor is not null)
+        {
+            command.Parameters.AddWithValue("$completedAt", cursor.CompletedAt);
+            command.Parameters.AddWithValue("$cursorId", cursor.TaskId);
+        }
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

@@ -14,6 +14,10 @@ This protects the screen from casual viewing, not the stored data. Full text rem
 
 Checking a task records its completion instant. History lists completed, nondeleted tasks immediately, even while today’s completed tasks still appear in Dashboard or People. Activity shows the last **180 local calendar days including today**, counting each task on the day its completion timestamp falls in the current PC’s timezone. Creation date, scheduled day and archive time do not determine the count. Restoring/unchecking or deleting a task removes its count; checking an already completed task does not redate it.
 
+History opens with the newest 24 tasks. **Load older tasks** appends the next batch and joins entries from the same date under one heading. Search opens directly at a matching completed task, including matches beyond the first batch. Use the History tab button to go back to the latest tasks. The 180-day activity counts cover all completions within that time window independently of the visible pages.
+
+Amber portions of the activity bars show completions pending a move to history. Manual and automatic archiving change those portions to the regular bar color. The bar's date and total height stay the same.
+
 **Move completed to history** removes today’s completed Dashboard and People notes from active lists. It records a separate archive timestamp and preserves completion time, person, schedule, privacy and documents. Repeating it is harmless. Unchecking a History task clears both completion and archive timestamps and restores it to its original list.
 
 At local midnight, prior-day completions are archived automatically. Focus and visibility checks catch up after sleep or hibernation; a timer also retries after clock changes. Pending saves settle first. Failed saves or archive requests leave the day checkpoint unchanged for retry. Active-list queries also exclude earlier completions at startup. Midnight calculations use the timezone offset at that midnight, rather than the offset later in the day, which can differ on daylight-saving transition days.

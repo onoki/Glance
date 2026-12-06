@@ -15,6 +15,7 @@ import Highlight from "@tiptap/extension-highlight";
 import { mergeAttributes } from "@tiptap/core";
 import Link from "@tiptap/extension-link";
 import { CompactLinks, insertOutsideLink } from "../utils/editorLinks.js";
+import { CheckedSubcontent } from "../utils/checkedSubcontent.js";
 import { toggleQuestionInParagraphs } from "../utils/questionMarker.js";
 import { uploadAttachment } from "../api/attachments.js";
 import RichTextToolbar from "./RichTextToolbar.vue";
@@ -124,7 +125,8 @@ const editorRef = useEditor({
       allowBase64: false
     }),
     StatusMetadata,
-    CompactLinks
+    CompactLinks,
+    ...(isTitle.value ? [] : [CheckedSubcontent])
   ],
   editorProps: {
     attributes: {

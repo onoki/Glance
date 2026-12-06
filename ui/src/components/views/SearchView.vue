@@ -48,6 +48,7 @@
 <script setup>
 import { nextTick, onMounted, ref, watch } from "vue";
 import TaskItem from "../TaskItem.vue";
+import { scheduledDateLabel } from "../../utils/dateUtils.js";
 
 const props = defineProps({
   searchQuery: {
@@ -114,7 +115,7 @@ const describeSource = (task) => {
   }
   const category = task.page === 'dashboard:new' ? 'New tasks' : task.recurrence?.type === 'notes'
     ? 'Notes' : task.recurrence ? 'Repeatable' : task.scheduledDate === 'no-date'
-      ? 'No date' : task.scheduledDate || 'Uncategorized';
+      ? 'No date' : scheduledDateLabel(task.scheduledDate) || 'Uncategorized';
   return `Dashboard · ${category}`;
 };
 

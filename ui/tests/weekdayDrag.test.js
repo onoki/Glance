@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { useDashboardDrag } from "../src/composables/useDashboardDrag.js";
-import { currentWeekDays, planningWeekDays } from "../src/utils/categoryUtils.js";
+import { currentWeekDays, nextWeekDays, planningWeekDays } from "../src/utils/categoryUtils.js";
 import { ref } from "vue";
 import { TASK_DRAG_TYPE, weekdayDropTarget } from "../src/utils/taskDrag.js";
-import { taskGroupActions, taskGroupChanges } from "../src/utils/taskGroups.js";
+import { detachTaskGroups, taskGroupActions, taskGroupChanges } from "../src/utils/taskGroups.js";
 const task = { id: "new", page: "dashboard:new" };
 const moves = [];
 const drag = useDashboardDrag({
@@ -18,7 +18,7 @@ assert.equal(moves.length, 1);
 assert.equal(moves[0][3], sunday);
 await drag.dropOnWeekdayFromView("week-test", "2000-01-01", event);
 assert.equal(moves.length, 1, "expired day targets cannot redate tasks");
-console.log("Weekday drops accept New tasks and reject expired dates");
+console.log("Weekday drops accept New tasks and reject unavailable dates");
 
 // Weekday groups render separately even when their numeric positions interleave.
 // Calculate neighbours within the target day so a drop always lands as shown.
@@ -40,6 +40,7 @@ assert.equal(moves.at(-1)[3], targetDay);
 const grouped = useDashboardDrag({
   findTaskById: id => rows.find(row => row.id === id),
   getCategoryTasks: () => rows,
+  taskGroupRows: task => rows.filter(row => row.scheduledDate === task?.scheduledDate),
   applyTaskMoves: (...args) => moves.push(args)
 });
 grouped.startDrag(rows[3], null, [rows[2], rows[3]]);
@@ -61,9 +62,12 @@ assert.equal(pans,0);
 pan.handleDashboardPointerDown({button:0,target:{closest:()=>null},clientX:10,pointerId:1,preventDefault:()=>pans++});
 assert.equal(captures,1,'background panning remains available');
 
-const nextSunday = planningWeekDays().at(-1).dateKey;
+const nextSunday = nextWeekDays().at(-1).dateKey;
 await drag.dropOnWeekdayFromView('week-next', nextSunday, event);
 assert.equal(moves.at(-1)[3], nextSunday, 'all seven next-week day targets accept drops');
+const twoWeeksSunday = planningWeekDays().at(-1).dateKey;
+await drag.dropOnWeekdayFromView('week-two-weeks', twoWeeksSunday, event);
+assert.equal(moves.at(-1)[3], twoWeeksSunday, 'the second future week accepts day drops');
 rows[0].scheduledDate = nextSunday;
 rows[2].scheduledDate = nextSunday;
 rows[3].scheduledDate = nextSunday;
@@ -124,8 +128,9 @@ await bracketDrag.dropOnTask(groupRows[1], 'uncategorized');
 assert.equal(moves.at(-1)[2], 9);
 bracketDrag.startDrag(groupRows[0]);
 bracketDrag.setDragOver('outside', 'after');
-assert.equal(bracketDrag.dragOver.value.id, null, 'a partial group cannot show a marker outside its bracket');
-await assert.rejects(bracketDrag.dropOnTask(groupRows[3], 'uncategorized'), /Detach the task first/);
+assert.equal(bracketDrag.dragOver.value.id, 'outside', 'a selected member can move outside its bracket');
+await bracketDrag.dropOnTask(groupRows[3], 'uncategorized');
+assert.equal(moves.at(-1)[2], 41);
 bracketDrag.setDragOver('middle', 'after');
 await bracketDrag.dropOnTask(groupRows[1], 'uncategorized');
 assert.equal(moves.at(-1)[2], 25, 'a member can still move within its group');
@@ -152,3 +157,37 @@ assert.equal(changes.find(change => change.task.id === 'separate-start').groupId
 assert.deepEqual(taskGroupActions(tied, tied[0], new Set([...selection, 'separate-start', 'separate-end'])), []);
 tied[0].scheduledDate = '2090-01-01';
 assert.deepEqual(taskGroupActions(tied, tied[0], selection), [], 'a group cannot extend across dates');
+
+const five = Array.from({ length: 5 }, (_, i) => ({ id: String(i), groupId: 'five', position: 100 + 10 * i }));
+for (const [index, above] of [[0, true], [1, true], [2, false], [3, false], [4, false]]) {
+  const id = String(index);
+  const changes = detachTaskGroups(five, new Set([id]));
+  const updated = changes.map(({ task, ...fields }) => ({ ...task, ...fields })).sort((a, b) => a.position - b.position);
+  assert.equal((above ? updated[0] : updated.at(-1)).id, id);
+  assert.equal(updated.find(row => row.id === id).groupId, null);
+}
+const detached = detachTaskGroups(five, new Set(['1', '3']))
+  .map(({ task, ...fields }) => ({ ...task, ...fields })).sort((a, b) => a.position - b.position);
+assert.deepEqual(detached.map(row => row.id), ['1', '0', '2', '4', '3']);
+
+const wednesday = new Date(2026, 11, 2, 12);
+const realDate = globalThis.Date;
+try {
+  globalThis.Date = class extends realDate { constructor(...args) { super(...(args.length ? args : [wednesday.getTime()])); } };
+  const past = currentWeekDays()[0].dateKey;
+  const emptyPast = currentWeekDays()[1].dateKey;
+  rows[0].scheduledDate = past;
+  grouped.startDrag(rows[2], null, [rows[0], rows[2]]);
+  grouped.setWeekdayDragOver(past, taskEvent, 'week-test');
+  assert.equal(grouped.dragOverDay.value, past);
+  await grouped.dropOnTask(rows[0], 'week-test', taskEvent);
+  assert.deepEqual(moves.at(-1)[0].map(row => row.id), ['a', 'b'], 'a selected target still accepts tasks from other dates');
+  assert.equal(moves.at(-1)[3], past);
+  await grouped.dropOnWeekdayFromView('week-test', past, taskEvent);
+  assert.equal(moves.at(-1)[3], past);
+  const count = moves.length;
+  await grouped.dropOnWeekdayFromView('week-test', emptyPast, taskEvent);
+  assert.equal(moves.length, count, 'a hidden past day is not a drop target');
+} finally {
+  globalThis.Date = realDate;
+}

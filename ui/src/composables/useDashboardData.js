@@ -1,11 +1,11 @@
 import { applyTaskHistory, taskRevision } from "../utils/taskHistory.js";
 import { taskActionChanges, taskActionUpdates } from "../utils/taskActions.js";
-import { detachBeforeMove, detachTaskGroups, incompleteTaskGroup, taskGroupChanges, taskInsertionPosition } from "../utils/taskGroups.js";
+import { detachTaskGroups, taskGroup, taskGroupChanges, taskInsertionPosition } from "../utils/taskGroups.js";
 import { horizontalTaskTarget, TASK_HIGHLIGHT_MS } from "../utils/taskNavigation.js";
 import { indentTaskDocuments, joinTaskDocuments, createTaskActionQueue } from "../utils/taskJoin.js";
 import { saveCoordinator } from "../services/saveCoordinator.js";
 import { announceAction } from "../services/actionFeedback.js";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   archivePreviousCompletions,
   completeTask,
@@ -19,7 +19,7 @@ import {
   updateTasks
 } from "../api/tasks.js";
 import { planningWeekDays, relativeWeekStart, deriveCategories, categoryWeekGroups, isPlanningWeekCategory } from "../utils/categoryUtils.js";
-import { formatDateKey, getDayKey, getWeekStart, parseDateKey } from "../utils/dateUtils.js";
+import { formatDateKey, getDayKey, getWeekStart, parseDateKey, parseWeekSchedule, weekScheduleKey } from "../utils/dateUtils.js";
 import { DASHBOARD_MAIN_PAGE, DASHBOARD_NEW_PAGE } from "../utils/pageConstants.js";
 import {
   emptyContentDoc,
@@ -41,6 +41,8 @@ export const useDashboardData = (options) => {
   const newTasks = ref([]);
   const mainTasks = ref([]);
   const maximizedCategoryId = ref(null);
+  const retainedCategory = ref(null);
+  watch(maximizedCategoryId, () => { retainedCategory.value = null; }, { flush: "sync" });
   const lastChangeId = ref(0);
   const focusTaskId = ref(null);
   const focusContentTarget = ref(null);
@@ -49,12 +51,17 @@ export const useDashboardData = (options) => {
 
   const dirtySnapshots = new Map();
   const recurrenceCache = new Map();
-  const scrollTargetId = ref(null);
+  const scrollTarget = ref(null);
   const highlightTaskId = ref(null);
   const highlightNonce = ref(0);
   let highlightTimer = null;
 
-  const mainCategories = computed(() => deriveCategories(mainTasks.value));
+  const mainCategories = computed(() => {
+    const categories = deriveCategories(mainTasks.value);
+    const retained = retainedCategory.value;
+    if (retained && !categories.some(category => category.id === retained.id)) categories.push(retained);
+    return categories;
+  });
 
   const undoStack = ref([]);
   const redoStack = ref([]);
@@ -212,10 +219,14 @@ export const useDashboardData = (options) => {
     if (newTasks.value.length === 0 && creatingDefaultNew.value) {
       creatingDefaultNew.value = false;
     }
-    if (scrollTargetId.value) {
-      const target = scrollTargetId.value;
+    if (scrollTarget.value) {
+      const { taskId: target, keepMaximized } = scrollTarget.value;
+      scrollTarget.value = null;
       const targetCategoryId = findCategoryIdForTask(target);
-      if (maximizedCategoryId.value && targetCategoryId && maximizedCategoryId.value !== targetCategoryId) maximizedCategoryId.value = null;
+      if (maximizedCategoryId.value && targetCategoryId && maximizedCategoryId.value !== targetCategoryId) {
+        if (keepMaximized) return;
+        maximizedCategoryId.value = null;
+      }
       await nextTick();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const columnSelector = targetCategoryId
@@ -331,7 +342,6 @@ export const useDashboardData = (options) => {
           triggerHighlight(target);
         });
       }
-      scrollTargetId.value = null;
     }
   };
 
@@ -339,7 +349,7 @@ export const useDashboardData = (options) => {
     if (!taskId) {
       return false;
     }
-    scrollTargetId.value = taskId;
+    scrollTarget.value = { taskId };
     await loadDashboard();
     return !!getStoredTaskById(taskId);
   };
@@ -365,19 +375,25 @@ export const useDashboardData = (options) => {
     }
 
     if (categoryId.startsWith("day-")) {
-      const day = planningWeekDays().find(day => day.dateKey === categoryId.slice(4) && !day.isPast);
-      if (!day) throw new Error("Choose today or a remaining day of this or next week.");
+      const dateKey = categoryId.slice(4);
+      const week = parseWeekSchedule(dateKey);
+      if (week && week >= getWeekStart(new Date()) && week <= relativeWeekStart(2)) {
+        return { scheduledDate: dateKey, recurrence: null };
+      }
+      const day = planningWeekDays().find(day => day.dateKey === dateKey && !day.isPast);
+      if (!day) throw new Error("Choose a day from today through the end of the week after next.");
       return { scheduledDate: day.dateKey, recurrence: null };
     }
     if (categoryId.startsWith("week-")) {
       const weekKey = categoryId.slice(5);
       const currentWeekKey = formatDateKey(getWeekStart(new Date()));
-      scheduledDate = weekKey === currentWeekKey ? getDayKey() : weekKey;
+      const futureWeek = [1, 2].some(weeks => weekKey === formatDateKey(relativeWeekStart(weeks)));
+      scheduledDate = futureWeek ? weekScheduleKey(weekKey) : weekKey === currentWeekKey ? getDayKey() : weekKey;
       recurrence = null;
     } else {
       switch (categoryId) {
         case "two-weeks":
-          scheduledDate = formatDateKey(relativeWeekStart(2));
+          scheduledDate = weekScheduleKey(formatDateKey(relativeWeekStart(2)));
           break;
         case "uncategorized":
           scheduledDate = null;
@@ -458,7 +474,7 @@ export const useDashboardData = (options) => {
     // and independent additions still use their usual default date.
     const source = options.scheduleFrom;
     if (page === DASHBOARD_MAIN_PAGE && source?.scheduledDate && !source.recurrence
-      && parseDateKey(source.scheduledDate) && (!categoryId || categoryId.startsWith("week-"))) {
+      && (parseDateKey(source.scheduledDate) || parseWeekSchedule(source.scheduledDate)) && (!categoryId || categoryId.startsWith("week-"))) {
       scheduledDate = source.scheduledDate;
     }
     const payload = {
@@ -909,7 +925,7 @@ export const useDashboardData = (options) => {
     }
   };
 
-  const persistTaskMoves = async (tasks, updates, focusId, label = "move") => {
+  const persistTaskMoves = async (tasks, updates, focusId, label = "move", keepMaximized = false) => {
     const diffs = tasks.flatMap((task, index) => {
       const before = snapshotTask(task);
       const update = updates[index];
@@ -931,7 +947,7 @@ export const useDashboardData = (options) => {
     }
     if (diffs.length) pushUndoEntry({ label, diffs });
     const entry = diffs.length ? undoStack.value.at(-1) : null;
-    scrollTargetId.value = focusId;
+    scrollTarget.value = focusId ? { taskId: focusId, keepMaximized } : null;
     await loadDashboard();
     return entry;
   };
@@ -941,6 +957,23 @@ export const useDashboardData = (options) => {
     if (!current) throw new Error("A selected task is no longer visible. Select the tasks again.");
     return current;
   });
+
+  const sameTaskLane = (task, update) =>
+    task.page === update.page && (task.scheduledDate ?? null) === update.scheduledDate
+      && task.recurrence?.type === update.recurrence?.type;
+
+  const keepGroupMembership = (tasks, updates, targetId) => {
+    const target = targetId ? getStoredTaskById(targetId) : null;
+    const targetGroup = taskGroup(taskGroupRows(target), target);
+    if (tasks.every(task => targetGroup.some(row => row.id === task.id))) return updates;
+    const selectedIds = new Set(tasks.map(task => task.id));
+    return updates.map((update, index) => {
+      const task = tasks[index];
+      if (sameTaskLane(task, update) && (update.position ?? task.position) === task.position) return update;
+      const group = taskGroup(taskGroupRows(task), task);
+      return group.some(row => !selectedIds.has(row.id)) ? { ...update, groupId: null } : update;
+    });
+  };
 
   const changeTaskGroup = queueTaskAction(async (task, selectedIds, action) => {
     if (!(await saveCoordinator.flushAll()).ok) throw new Error("Could not save edits before changing the group.");
@@ -994,25 +1027,27 @@ export const useDashboardData = (options) => {
   });
 
   const setTaskCategory = queueTaskAction(async (selection, category) => {
+    const keepMaximized = !!maximizedCategoryId.value;
+    const maximized = mainCategories.value.find(row => row.id === maximizedCategoryId.value);
+    // Polling can see the write before the Move request returns.
+    if (maximized) retainedCategory.value = { ...maximized, tasks: [] };
     if (!(await saveCoordinator.flushAll()).ok) throw new Error("Could not save edits before moving the tasks.");
     const tasks = resolveMoveTasks(Array.isArray(selection) ? selection : [selection]);
-    if (incompleteTaskGroup(tasks, taskGroupRows)) throw new Error(detachBeforeMove);
     const categoryId = category === "this-week" ? `day-${getDayKey()}`
       : category === "next-week" ? `week-${formatDateKey(relativeWeekStart(1))}` : category;
     const selectedIds = new Set(tasks.map(task => task.id));
-    // Append a group in visual order. A single Move keeps its existing position.
+    // Append to the destination without inserting into an existing bracket.
     const lastPosition = mainTasks.value.reduce((last, task) =>
       selectedIds.has(task.id) ? last : Math.max(last, task.position), 0);
     const updates = tasks.map((task, index) => {
       const change = buildCategoryUpdate(task, categoryId);
       if (!change) return null;
-      return {
-        baseUpdatedAt: task.updatedAt, page: DASHBOARD_MAIN_PAGE, ...change,
-        ...(tasks.length > 1 ? { position: lastPosition + index + 1 } : {})
-      };
+      const update = { baseUpdatedAt: task.updatedAt, page: DASHBOARD_MAIN_PAGE, ...change };
+      return tasks.length > 1 || !sameTaskLane(task, update)
+        ? { ...update, position: lastPosition + index + 1 } : update;
     });
     if (updates.some(update => !update)) return;
-    const entry = await persistTaskMoves(tasks, updates, tasks[0].id);
+    const entry = await persistTaskMoves(tasks, keepGroupMembership(tasks, updates), tasks[0].id, "move", keepMaximized);
     if (entry) {
       const label = category.replaceAll('-', ' ');
       const message = tasks.length > 1 ? `Moved ${tasks.length} tasks to ${label}.` : `Moved to ${label}.`;
@@ -1038,7 +1073,7 @@ export const useDashboardData = (options) => {
       : buildCategoryUpdate(task, categoryId);
   };
 
-  const applyTaskMoves = queueTaskAction(async (selection, categoryId, positions, scheduledDateOverride = null) => {
+  const applyTaskMoves = queueTaskAction(async (selection, categoryId, positions, scheduledDateOverride = null, targetId = null) => {
     if (!(await saveCoordinator.flushAll()).ok) throw new Error("Could not save edits before moving the tasks.");
     const tasks = resolveMoveTasks(selection);
     const updates = tasks.map((task, index) => ({
@@ -1048,11 +1083,11 @@ export const useDashboardData = (options) => {
       ...buildCategoryUpdateForMove(task, categoryId),
       ...(scheduledDateOverride ? { scheduledDate: scheduledDateOverride } : {})
     }));
-    await persistTaskMoves(tasks, updates, tasks[0].id);
+    await persistTaskMoves(tasks, keepGroupMembership(tasks, updates, targetId), tasks[0].id);
   });
 
-  const applyTaskMove = (task, categoryId, position, scheduledDateOverride) =>
-    applyTaskMoves([task], categoryId, [position], scheduledDateOverride);
+  const applyTaskMove = (task, categoryId, position, scheduledDateOverride, targetId) =>
+    applyTaskMoves([task], categoryId, [position], scheduledDateOverride, targetId);
 
   const findTaskById = (id) => {
     return [...newTasks.value, ...mainTasks.value].find((task) => task.id === id) || null;

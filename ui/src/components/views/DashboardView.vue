@@ -54,7 +54,7 @@
 
       <template v-for="category in mainCategories" :key="category.id">
         <div
-          v-if="category.tasks.length || isPlanningWeekCategory(category)"
+          v-if="category.tasks.length || maximizedCategoryId === category.id || isPlanningWeekCategory(category)"
           class="dashboard-column"
           :style="maximizedCategoryId === category.id ? null : getColumnStyle(category.id)"
           :class="{ expanded: maximizedCategoryId === category.id }"
@@ -81,11 +81,10 @@
                   :data-weekday-date="group.dateKey"
                 >
                   <div class="weekday-header">
-                    <span>{{ category.label === 'Next week' ? `${group.label} ${group.dateKey}` : group.label }}</span>
+                    <span>{{ planningDayLabel(category, group) }}</span>
                     <button
 v-if="!group.isPast" type="button" class="weekday-add"
-                      :aria-label="`Add task on ${group.label} ${group.dateKey}`"
-                      :title="`Add task on ${group.dateKey}`" @click="appendDay(group)"
+                      :aria-label="addDayLabel(group)" :title="addDayLabel(group)" @click="appendDay(group)"
 >
 +
 </button>
@@ -136,6 +135,7 @@ v-if="!group.isPast" type="button" class="weekday-add"
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import TaskItem from "../TaskItem.vue";
 import ColumnViewButton from "../ColumnViewButton.vue";
+import { isFuturePlanningWeek } from "../../utils/categoryUtils.js";
 import { keepTaskListsLeft } from "../../utils/taskListScroll.js";
 import { isTaskDrag, weekdayDropTarget } from "../../utils/taskDrag.js";
 
@@ -201,6 +201,7 @@ const props = defineProps({
     required: true
   },
   onCreateDayTask: { type: Function, required: true },
+  onCreateCategoryTask: { type: Function, default: null },
   dragOverDay: { type: String, default: null },
   onDragOverWeekday: { type: Function, default: () => {} },
   onDragLeaveWeekday: { type: Function, default: () => {} },
@@ -213,13 +214,17 @@ const props = defineProps({
 const emit = defineEmits(["update:dashboardColumnsRef"]);
 const columnsRef = ref(null);
 let appending = false;
+const planningDayLabel = (category, group) =>
+  isFuturePlanningWeek(category) && group.id !== "unassigned" ? `${group.label} ${group.dateKey}` : group.label;
+const addDayLabel = (group) => group.id === "unassigned" ? "Add unassigned task" : `Add task on ${group.label} ${group.dateKey}`;
 const appendTask = async (tasks, categoryId) => {
   if (appending) return;
   appending = true;
   try {
     const last = tasks[tasks.length - 1];
-    if (!last && categoryId !== "new") await props.onCreateDayTask(props.mainCategories.find(category => category.id === categoryId)?.label === 'Next week' ? categoryId.slice(5) : new Date());
-    else if (!last) await props.onCreateNewTask();
+    if (!last && categoryId !== "new") {
+      await props.onCreateCategoryTask?.(categoryId);
+    } else if (!last) await props.onCreateNewTask();
     else await props.getTaskItemBindings(last, tasks, { categoryId }).onCreateBelow(last, categoryId, null, { inheritScheduledDate: false });
   } finally { appending = false; }
 };
@@ -244,7 +249,7 @@ watch(() => props.maximizedCategoryId, async (id, previous) => {
 });
 watch(() => props.mainCategories, categories => {
   const id = props.maximizedCategoryId;
-  if (id && id !== 'new' && !categories.some(category => category.id === id && (category.tasks.length || props.isPlanningWeekCategory(category)))) {
+  if (id && id !== 'new' && !categories.some(category => category.id === id)) {
     props.onToggleMaximize(id);
   }
 }, { immediate: true });
@@ -298,7 +303,7 @@ const handleWeekdayBackgroundDrag = (category, event) => {
   }
   event.preventDefault();
   event.stopPropagation();
-  props.onDragOverWeekday(day.dateKey, event);
+  props.onDragOverWeekday(day.dateKey, event, category.id);
 };
 
 const handleWeekdayBackgroundLeave = (category, event) => {

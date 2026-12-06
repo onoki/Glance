@@ -110,16 +110,25 @@ export function detachTaskGroups(rows, selectedIds) {
     const group = taskGroup(rows, task);
     if (!group.length) return [];
     group.forEach(row => visited.add(row.id));
-    const detached = group.filter(row => selectedIds.has(row.id));
     const remaining = group.filter(row => !selectedIds.has(row.id));
-    const order = [...remaining, ...detached];
-    const reorder = remaining.length && order.some((row, index) => row !== group[index]);
+    const middle = (group.length - 1) / 2;
+    const above = group.filter((row, index) => selectedIds.has(row.id) && index < middle);
+    const below = group.filter((row, index) => selectedIds.has(row.id) && index >= middle);
+    const first = group[0];
     const last = group.at(-1);
-    const positions = reorder ? taskDropPositions(detached.length, last, rows[rows.indexOf(last) + 1]) : [];
+    const positions = new Map();
+    if (remaining.length && above.some((row, index) => row !== group[index])) {
+      const before = taskDropPositions(above.length, rows[rows.indexOf(first) - 1], first);
+      above.forEach((row, index) => positions.set(row.id, before[index]));
+    }
+    if (remaining.length && below.some((row, index) => row !== group[group.length - below.length + index])) {
+      const after = taskDropPositions(below.length, last, rows[rows.indexOf(last) + 1]);
+      below.forEach((row, index) => positions.set(row.id, after[index]));
+    }
     return group.map(row => ({
       task: row,
       groupId: selectedIds.has(row.id) || remaining.length < 2 ? null : row.groupId,
-      ...(reorder && selectedIds.has(row.id) ? { position: positions[detached.indexOf(row)] } : {})
+      ...(positions.has(row.id) ? { position: positions.get(row.id) } : {})
     }));
   });
 }
@@ -146,7 +155,7 @@ export function taskGroupDrop(rows, target, position, tasks, rowsFor) {
   const group = taskGroup(rows, target);
   const ids = new Set(group.map(row => row.id));
   const withinGroup = tasks.every(task => ids.has(task.id));
-  if (!withinGroup && incompleteTaskGroup(tasks, rowsFor)) return null;
+  if (!withinGroup && rowsFor && incompleteTaskGroup(tasks, rowsFor)) return null;
   const boundary = withinGroup ? target : (position === "after" ? group.at(-1) : group[0]) || target;
   return { task: boundary, position };
 }

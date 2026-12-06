@@ -86,6 +86,7 @@
         :on-drag-over-weekday="setWeekdayDragOver"
         :on-drag-leave-weekday="clearWeekdayDragOver"
         :on-create-day-task="createDayTask"
+        :on-create-category-task="createCategoryTask"
         :on-pointer-down="handleDashboardPointerDown"
         :on-pointer-move="handleDashboardPointerMove"
         :on-pointer-up="handleDashboardPointerUp"
@@ -98,6 +99,11 @@
         :history-scale="historyScale"
         :history-series="historySeries"
         :history-groups="historyGroups"
+        :history-loading="historyLoading"
+        :history-error="historyError"
+        :has-older-history="hasOlderHistory"
+        :on-load-older-history="loadOlderHistory"
+        :on-retry-history="retryHistory"
         :on-move-completed-to-history="moveCompletedToHistory"
         :on-complete="toggleComplete"
         :on-delete="deleteTask"
@@ -114,7 +120,6 @@
         :task-history="peopleTaskHistory"
         :navigation-target="peopleNavigationTarget"
         @directory-change="peopleDirectory = $event"
-        @history-change="loadHistory"
       />
 
       <SearchView
@@ -238,11 +243,16 @@ const {
 } = useSearch();
 
 const {
+  hasOlderHistory,
   historyBars,
+  historyError,
   historyGroups,
+  historyLoading,
   historyScale,
   historySeries,
-  loadHistory
+  loadHistory,
+  loadOlderHistory,
+  retryHistory
 } = useHistory();
 
 const {
@@ -297,9 +307,6 @@ onMounted(async () => {
   } else {
     await loadDashboard();
     await loadPeopleDirectory();
-    if (activeTab.value === "History") {
-      await loadHistory();
-    }
   }
   await loadWarnings();
   await loadMaintenanceStatus();
@@ -341,11 +348,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("mousewheel", handleDashboardWheel, wheelOptions);
 });
 
-watch(activeTab, (tab) => {
+watch(activeTab, () => {
   revealPrivateTask(null); // a task in the previous tab no longer owns focus
-  if (tab === "History") {
-    loadHistory();
-  }
 });
 
 const {
@@ -410,8 +414,10 @@ const selectTab = (tab) => {
   if (startupSafety.value.recoveryMode && tab !== "Settings") {
     return;
   }
+  const enteringHistory = tab === "History" && (activeTab.value !== tab || searchReturnContext.value);
   clearSourceNavigation();
   activeTab.value = tab;
+  if (enteringHistory) loadHistory({ taskId: null, reset: true });
   if (tab === "Search") nextTick(() => searchInputRef.value?.focus());
 };
 
@@ -444,8 +450,9 @@ const openSearchSource = async (result) => {
       return;
     }
     if (destination.tab === "History") {
-      await loadHistory();
+      if (nonce !== navigationNonce || activeTab.value !== "History" || !searchReturnContext.value) return;
       historyNavigationTarget.value = { taskId: destination.taskId, nonce };
+      await loadHistory({ taskId: destination.taskId, reset: true });
       return;
     }
     peopleNavigationTarget.value = { ...destination, nonce };
@@ -603,11 +610,12 @@ const toggleMaximizeColumn = (categoryId) => {
   maximizedCategoryId.value = maximizedCategoryId.value === categoryId ? null : categoryId;
 };
 
-const createDayTask = async (date) => {
-  const dateKey = date instanceof Date ? formatDateKey(date) : date;
-  const newId = await createTask("dashboard:main", emptyTitleDoc(), emptyContentDoc(), Date.now(), `day-${dateKey}`);
+const createCategoryTask = async (categoryId) => {
+  const newId = await createTask("dashboard:main", emptyTitleDoc(), emptyContentDoc(), Date.now(), categoryId);
   focusTaskId.value = newId;
 };
+
+const createDayTask = (date) => createCategoryTask(`day-${date instanceof Date ? formatDateKey(date) : date}`);
 
 const createNewTaskFromEmpty = async (initialText = "") => {
   const title = initialText ? initialText : emptyTitleDoc();

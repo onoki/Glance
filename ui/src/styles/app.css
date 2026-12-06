@@ -430,6 +430,24 @@
   min-height: 2px;
 }
 
+.chart-bar-pending, .chart-legend-pending::before {
+  background: #a76a1b;
+}
+
+.chart-legend {
+  font-size: var(--font-size-meta);
+  color: var(--text-muted);
+}
+
+.chart-legend-pending::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 .chart-axis {
   display: flex;
   justify-content: space-between;

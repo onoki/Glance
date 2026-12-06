@@ -6,6 +6,9 @@
     <details v-if="historyBars.some(day => day.count > 0)" class="history-activity" :open="activityExpanded" @toggle="rememberActivity">
       <summary>Activity over time</summary>
     <div class="history-chart">
+      <div v-if="historyBars.some(day => day.pendingCount)" class="chart-legend">
+        <span class="chart-legend-pending">Pending move to history</span>
+      </div>
       <div class="chart-area">
         <div class="chart-bars">
           <div
@@ -14,8 +17,10 @@
             class="chart-bar"
             :class="{ 'has-completions': day.count > 0 }"
             :style="{ height: `${day.height}%` }"
-            :title="`${day.date}: ${day.count}`"
-          ></div>
+            :title="`${day.date}: ${day.count} completed · ${day.pendingCount} pending`"
+          >
+            <div v-if="day.pendingCount" class="chart-bar-pending" :style="{ height: `${day.pendingPortion}%` }"></div>
+          </div>
         </div>
         <div class="chart-scale">
           <span v-for="tick in historyScale" :key="tick.label">{{ tick.label }}</span>
@@ -28,7 +33,7 @@
     </div>
     </details>
     <div class="history-list">
-      <div v-if="historyGroups.length === 0" class="history-empty">No completed tasks yet.</div>
+      <div v-if="historyGroups.length === 0 && !historyLoading && !historyError" class="history-empty">No completed tasks yet.</div>
       <div v-else>
         <section v-for="group in historyGroups" :key="group.date" class="history-group">
           <h3 class="history-date">{{ group.date }}</h3>
@@ -59,6 +64,13 @@
           </div>
         </section>
       </div>
+      <div v-if="historyLoading" class="history-empty" role="status">Loading History…</div>
+      <div v-else-if="historyError" class="history-empty" role="status">
+        {{ historyError }} <button type="button" class="ghost" @click="onRetryHistory">Retry</button>
+      </div>
+      <div v-else-if="hasOlderHistory" class="history-empty">
+        <button type="button" class="ghost" @click="onLoadOlderHistory">Load older tasks</button>
+      </div>
     </div>
   </section>
 </template>
@@ -84,6 +96,11 @@ const props = defineProps({
     type: Array,
     required: true
   },
+  historyLoading: Boolean,
+  historyError: { type: String, default: "" },
+  hasOlderHistory: Boolean,
+  onLoadOlderHistory: { type: Function, required: true },
+  onRetryHistory: { type: Function, required: true },
   onMoveCompletedToHistory: {
     type: Function,
     required: true
@@ -131,5 +148,8 @@ const scrollToNavigationTarget = async (target) => {
   });
 };
 
-watch(() => props.navigationTarget, scrollToNavigationTarget, { immediate: true });
+watch(() => {
+  const target = props.navigationTarget;
+  return target && props.historyGroups.some(group => group.tasks.some(task => task.id === target.taskId)) ? target : null;
+}, scrollToNavigationTarget, { immediate: true });
 </script>

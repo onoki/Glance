@@ -154,6 +154,14 @@ Feature: History view
     Then the task is removed from the history
     And the task returns to its original Dashboard or People list with its archive marker cleared
 
+  Scenario: Browse earlier completions on demand
+    Given more than 24 completed tasks
+    When I open History
+    Then I see the latest 24 tasks and activity for the full 180 days
+    When I load older tasks
+    Then earlier entries appear below the current entries under their completion dates
+    And opening an older result from Search shows its task directly
+
 
 Feature: Search
 
@@ -598,8 +606,11 @@ Feature: UI cache
     Then an empty checkbox marker is inserted at the start of the line
     When I press Ctrl+1 or Cmd+1 again
     Then the checkbox marker is toggled to checked
+    And the subcontent paragraph displays a strikethrough, including newly typed or pasted text
+    And adjacent and nested paragraphs keep their own formatting
     When I press Ctrl+1 or Cmd+1 a third time
     Then the checkbox marker is removed
+    And that paragraph's strikethrough disappears
 
   Scenario: Title completion shortcut
     Given a task title has focus
@@ -1135,8 +1146,23 @@ Feature: Whole-task selection and clipboard
     When I move a task using the Mon-Sun picker or drop it onto an upcoming day header
     Then it is scheduled for that date and the operation can be undone
     And the drop does not also run the surrounding column handler
-    And past days are unavailable for new assignments
+    And past days are disabled in the picker
+    When I drag selected tasks to a visible past weekday
+    Then all selected tasks move to that date
     And This week remains available when all its tasks have been removed
+
+  Scenario: Keeping a column maximized after moving its last task
+    Given a Dashboard column is maximized and its first task has focus
+    Then the column restore and task delete buttons are both clickable
+    When I use the task Move menu to send the last task to another column
+    Then the now empty source column stays maximized
+
+  Scenario: Detaching a task from a bracket
+    Given five tasks share a bracket
+    When I detach the second task
+    Then it moves above the bracket
+    When I detach the bottom task
+    Then it stays below the bracket
 
 Feature: Nested subcontent deletion safety
 
@@ -1165,6 +1191,7 @@ Feature: Nested subcontent deletion safety
     When I open the task Move menu
     Then Mo Tu We Th Fr Sa Su appear directly below This week and before Next week
     And a second Mo Tu We Th Fr Sa Su row appears directly below Next week
+    And a third row appears directly below In two weeks
     And next-week dates include Saturday and Sunday and remain enabled
     And the day row has no separate heading
     And tooltips and accessible labels identify full weekdays and dates
@@ -1253,7 +1280,7 @@ Feature: Compact column and selection controls
   Scenario: Plan all days of next week
     Given I open the Dashboard
     Then Next week remains available even when it has no tasks
-    And its column has Monday through Sunday headings with their dates
+    And its column starts with Unassigned followed by Monday through Sunday headings with their dates
     And each day accepts additions and whole-task drops
     And Enter and splits within a task inherit its scheduled day
     And navigation follows the visible weekday order
@@ -1273,20 +1300,19 @@ Feature: Compact column and selection controls
     Given Saturday and Sunday are empty planning days
     When I drag a whole task below Saturday and above the Sunday heading text
     Then Saturday's red insertion line remains visible across the entire blank space
-    And dropping there schedules the task for Saturday, never the column's default Monday
+    And dropping there schedules the task for Saturday
     And Sunday's drop area begins at the Sunday heading text
-    And this applies to every adjacent weekday in This week and Next week
+    And this applies to every pair of adjacent planning sections
     And dropping on task rows retains their before-or-after reordering behavior
 
-  Scenario: Postpone dated work until the week after next
-    When I move a task to In two weeks
-    Then it is scheduled for Monday of the week after next
-    And it appears in an In two weeks column immediately after Next week
+  Scenario: Plan work for a future week without choosing a weekday
+    Given Next week and In two weeks each start with Unassigned
+    When I choose In two weeks from the Move menu
+    Then the task appears in Unassigned in the In two weeks column
     And its text and complete nested subcontent remain unchanged
     And the operation can be undone and redone
-    And next week the same task appears in Next week without changing its stored date
-    And the following week the same task appears in This week
-    And an empty In two weeks column is omitted like other optional categories
+    And the same task remains in Unassigned as the column rolls into Next week and This week
+    And tasks explicitly assigned to Monday appear in Monday
 
 Feature: Compact navigation and People usability
 

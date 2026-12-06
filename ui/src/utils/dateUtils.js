@@ -24,6 +24,19 @@ export const parseDateKey = (dateKey) => {
   return date;
 };
 
+export const weekScheduleKey = (weekStartKey) => `week:${weekStartKey}`;
+
+export const parseWeekSchedule = (schedule) => {
+  const key = /^week:(\d{4}-\d{2}-\d{2})$/.exec(schedule)?.[1];
+  const date = key && parseDateKey(key);
+  return date?.getDay() === 1 && formatDateKey(date) === key ? date : null;
+};
+
+export const scheduledDateLabel = (schedule) => {
+  const week = parseWeekSchedule(schedule);
+  return week ? `Unassigned · week of ${formatDateKey(week)}` : schedule;
+};
+
 export const weekdayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 

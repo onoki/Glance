@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { currentWeekDays, deriveCategories, groupTasksByWeekday, weekDays, planningWeekDays, categoryWeekGroups, categoryPickerDays, relativeWeekStart } from "../src/utils/categoryUtils.js";
-import { formatDateKey, getWeekStart } from "../src/utils/dateUtils.js";
+import { formatDateKey, getWeekStart, parseWeekSchedule, weekScheduleKey } from "../src/utils/dateUtils.js";
 
 const makeTask = (overrides = {}) => ({
   id: overrides.id || "task-1",
@@ -37,7 +37,7 @@ assert.ok(pastCategories.some((cat) => cat.label.startsWith("Week starting")));
 const farFuture = new Date(getWeekStart(now));
 farFuture.setDate(farFuture.getDate() + 35);
 const futureCategories = deriveCategories([makeTask({ scheduledDate: formatDateKey(farFuture) })]);
-assert.equal(futureCategories.length, 2);
+assert.equal(futureCategories.length, 3);
 assert.equal(futureCategories[0].label, "This week");
 assert.deepEqual(futureCategories[0].tasks, []);
 
@@ -59,9 +59,14 @@ assert.equal(nextGroups.length, 7);
 assert.deepEqual(nextGroups.map(group => group.dateKey), ['2026-10-05','2026-10-06','2026-10-07','2026-10-08','2026-10-09','2026-10-10','2026-10-11']);
 assert.ok(nextGroups.every(group => !group.isPast));
 assert.equal(weekDays(wednesday, nextStart).length, 7);
-assert.equal(planningWeekDays(wednesday).length, 14);
-const emptyNext = deriveCategories([]).find(category => category.label === 'Next week');
-assert.equal(categoryWeekGroups(emptyNext).length, 7, 'empty Next week remains available for planning');
+assert.equal(planningWeekDays(wednesday).length, 21);
+for (const label of ["Next week", "In two weeks"]) {
+  const category = deriveCategories([], wednesday).find(category => category.label === label);
+  const groups = categoryWeekGroups(category, wednesday);
+  assert.equal(groups.length, 8, `empty ${label} remains available for planning`);
+  assert.equal(groups[0].label, "Unassigned");
+  assert.equal(groups[1].label, "Monday");
+}
 
 assert.deepEqual(categoryPickerDays('this-week', wednesday), currentWeekDays(wednesday));
 const nextPicker = categoryPickerDays('next-week', wednesday);
@@ -69,14 +74,20 @@ assert.equal(nextPicker.length, 7);
 assert.equal(nextPicker[0].dateKey, '2026-10-05');
 assert.equal(nextPicker.at(-1).dateKey, '2026-10-11');
 assert.ok(nextPicker.every(day => !day.isPast));
-assert.deepEqual(categoryPickerDays('two-weeks', wednesday), [], 'no additional day row for the postponement category');
+assert.equal(categoryPickerDays('two-weeks', wednesday)[0].dateKey, '2026-10-12');
+assert.equal(categoryPickerDays('two-weeks', wednesday).at(-1).dateKey, '2026-10-18');
 assert.equal(formatDateKey(relativeWeekStart(2, wednesday)), '2026-10-12');
 assert.equal(formatDateKey(relativeWeekStart(2, new Date(2026, 11, 31))), '2027-01-11', 'week scheduling crosses years');
-const postponed = makeTask({id:'postponed', scheduledDate:'2026-10-12'});
+const postponed = makeTask({id:'postponed', scheduledDate:weekScheduleKey('2026-10-12')});
+const assignedMonday = makeTask({id:'monday', scheduledDate:'2026-10-12'});
+assert.equal(parseWeekSchedule("week:2026-10-13"), null, 'week-only values start on Monday');
 for (const [date, label] of [[wednesday,'In two weeks'],[new Date(2026,9,5),'Next week'],[new Date(2026,9,12),'This week']]) {
-  const result = deriveCategories([postponed], date);
+  const result = deriveCategories([postponed, assignedMonday], date);
   const category = result.find(category => category.tasks.some(task => task.id === postponed.id));
   assert.equal(category.label, label);
   assert.equal(category.id, 'week-2026-10-12', 'rollover relabels without rewriting task dates');
   assert.equal(result.filter(category => category.id === 'week-2026-10-12').length, 1);
+  const [unassigned, monday] = categoryWeekGroups(category, date);
+  assert.deepEqual(unassigned.tasks, [postponed]);
+  assert.deepEqual(monday.tasks, [assignedMonday]);
 }

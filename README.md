@@ -58,7 +58,11 @@ Delete at the end of a title joins its first subcontent line, or the following t
 
 Windows taskbar pinning, portable shortcuts, and main/helper closing behavior: [Windows integration](docs/windows-integration.md).
 
-This week uses full Monday-Sunday column headings and supports Mon-Sun scheduling through the Move menu, day-header drops, and small per-day + buttons. Empty current/upcoming days stay visible; empty past days disappear without rescheduling unfinished tasks. See [weekday assignment](docs/weekday-assignment-proposal.md). History’s Move completed button includes completed notes from both Dashboard and People, retaining person attribution and the original completion day. Prior-day completions leave active lists at local midnight or on first focus after sleep. The 180-day chart counts local completion days, including notes not yet manually archived. See [privacy and history](docs/privacy-and-history.md).
+This week, Next week, and In two weeks use full weekday headings with scheduling through the Move menu, day-header drops, and per-day + buttons. Choose the week itself from the Move menu to put a task in Unassigned in either future week. Unassigned tasks stay separate from Monday as the week approaches. Visible past weekdays accept drops, and the menu keeps those dates disabled. [Weekday assignment](docs/weekday-assignment-proposal.md)
+
+In subcontent, Ctrl+1 cycles through an empty box, a checked box, and no box. A checked box at the start of a paragraph strikes through its text as you type or paste.
+
+History opens with the latest 24 tasks. Use **Load older tasks** to see earlier completions, or open a Search result directly in History. The activity chart covers the full 180 days. Amber portions show completions pending a move to history. The Move completed button includes notes from both Dashboard and People and keeps their original completion day. Prior-day completions leave active lists at local midnight or on first focus after sleep. [Privacy and history](docs/privacy-and-history.md)
 
 Navigation is Dashboard, People, Search, History (Alt+1–4). Search focuses its field on entry. People has a name filter (Esc clears; Enter selects the first match), creation dates in the focused task bar, and direct Send a copy to other people or tag groups. Pending-save dots float in a permanent narrow title gutter to keep wrapping stable.
 

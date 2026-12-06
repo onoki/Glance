@@ -1,4 +1,4 @@
-import { formatDateKey, getWeekStart, parseDateKey, toWeekdayNumber, weekdayLabels, weekdayNames } from "./dateUtils.js";
+import { formatDateKey, getWeekStart, parseDateKey, parseWeekSchedule, toWeekdayNumber, weekdayLabels, weekdayNames, weekScheduleKey } from "./dateUtils.js";
 
 export const weekDays = (today = new Date(), weekStart = getWeekStart(today)) => {
   const start = getWeekStart(weekStart);
@@ -18,8 +18,16 @@ export const relativeWeekStart = (weeks, today = new Date()) => {
   return start;
 };
 export const nextWeekDays = (today = new Date()) => weekDays(today, relativeWeekStart(1, today));
-export const planningWeekDays = (today = new Date()) => [...currentWeekDays(today), ...nextWeekDays(today)];
-export const categoryPickerDays = (id, today = new Date()) => id === 'this-week' ? currentWeekDays(today) : id === 'next-week' ? nextWeekDays(today) : [];
+const twoWeeksDays = (today) => weekDays(today, relativeWeekStart(2, today));
+export const planningWeekDays = (today = new Date()) => [...currentWeekDays(today), ...nextWeekDays(today), ...twoWeeksDays(today)];
+export const categoryPickerDays = (id, today = new Date()) => {
+  switch (id) {
+    case "this-week": return currentWeekDays(today);
+    case "next-week": return nextWeekDays(today);
+    case "two-weeks": return twoWeeksDays(today);
+    default: return [];
+  }
+};
 
 export const groupTasksByWeekday = (tasks, today = new Date(), weekStart = getWeekStart(today)) => {
   const groups = new Map();
@@ -38,8 +46,18 @@ export const groupTasksByWeekday = (tasks, today = new Date(), weekStart = getWe
 };
 
 export const isThisWeekCategory = (category) => category.label === "This week";
-export const isPlanningWeekCategory = category => ['This week', 'Next week'].includes(category?.label);
-export const categoryWeekGroups = category => groupTasksByWeekday(category.tasks, new Date(), parseDateKey(category.id.slice(5)));
+export const isFuturePlanningWeek = category => ["Next week", "In two weeks"].includes(category?.label);
+export const isPlanningWeekCategory = category => category?.label === "This week" || isFuturePlanningWeek(category);
+export const categoryWeekGroups = (category, today = new Date()) => {
+  const weekKey = category.id.slice(5);
+  const dateKey = weekScheduleKey(weekKey);
+  const unassigned = category.tasks.filter(task => task.scheduledDate === dateKey);
+  const groups = groupTasksByWeekday(category.tasks.filter(task => task.scheduledDate !== dateKey), today, parseDateKey(weekKey));
+  if (isFuturePlanningWeek(category) || unassigned.length) {
+    groups.unshift({ id: "unassigned", label: "Unassigned", dateKey, isPast: false, tasks: unassigned });
+  }
+  return groups;
+};
 
 export const deriveCategories = (tasks, today = new Date()) => {
   const now = new Date(today);
@@ -65,7 +83,7 @@ export const deriveCategories = (tasks, today = new Date()) => {
     }
 
     if (task.scheduledDate) {
-      const scheduled = parseDateKey(task.scheduledDate);
+      const scheduled = parseDateKey(task.scheduledDate) || parseWeekSchedule(task.scheduledDate);
       if (!scheduled) {
         noDate.push(task);
         return;
@@ -122,9 +140,7 @@ export const deriveCategories = (tasks, today = new Date()) => {
 
   categories.push({ id: `week-${nextWeekKey}`, label: "Next week", tasks: weekGroups.get(nextWeekKey) || [] });
 
-  if (weekGroups.has(twoWeeksKey)) {
-    categories.push({ id: `week-${twoWeeksKey}`, label: "In two weeks", tasks: weekGroups.get(twoWeeksKey) });
-  }
+  categories.push({ id: `week-${twoWeeksKey}`, label: "In two weeks", tasks: weekGroups.get(twoWeeksKey) || [] });
 
   futureWeeks.forEach((key) => {
     categories.push({ id: `week-${key}`, label: `Week starting ${key}`, tasks: weekGroups.get(key) });

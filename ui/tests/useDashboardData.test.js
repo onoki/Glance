@@ -31,6 +31,7 @@ globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
 globalThis.requestAnimationFrame = callback => callback();
 const removedRows=new Map();
 const batchWrites = [];
+let afterMoveWrite = null;
 const updateRow = (row, payload) => {
   assert.equal(payload.baseUpdatedAt, row.updatedAt, 'update must use the current revision');
   Object.assign(row, payload, {updatedAt:row.updatedAt+1});
@@ -63,12 +64,14 @@ globalThis.fetch = async (path,request) => {
       rows.splice(rows.indexOf(row), 1);
       return { updatedAt: row.updatedAt + 1 };
     });
+    await afterMoveWrite?.();
     return { ok: true, json: async () => responses };
   }
   const row=rows.find(row=>path.split('?')[0]===`/api/tasks/${row.id}`);
   assert.ok(row, `unexpected request: ${path}`);
   if(request.method==='DELETE') { removedRows.set(row.id,structuredClone(row)); rows.splice(rows.indexOf(row),1); return {ok:true,json:async()=>({ok:true})}; }
   const response = updateRow(row, JSON.parse(request.body));
+  await afterMoveWrite?.();
   return {ok:true,json:async()=>response};
 };
 try {
@@ -152,7 +155,8 @@ try {
   await dashboard.redo();
   assert.deepEqual(groupPositions(), movedPositions);
 
-  const { formatDateKey, getWeekStart } = await import('../src/utils/dateUtils.js');
+  const { formatDateKey, getWeekStart, weekScheduleKey } = await import('../src/utils/dateUtils.js');
+  const { relativeWeekStart } = await import('../src/utils/categoryUtils.js');
   for (const offset of [1, 3, -1, 8]) {
     const date = new Date(); date.setDate(date.getDate() + offset);
     const dateKey = formatDateKey(date);
@@ -169,7 +173,10 @@ try {
     await dashboard.redo();
     assert.equal(rows.find(row => row.id === childId).scheduledDate, dateKey, 'Redo retains the inherited date');
     const independentId = await dashboard.createTaskBelow(source, category, null, {inheritScheduledDate:false});
-    const expectedDefault = category === `week-${formatDateKey(getWeekStart(new Date()))}` ? formatDateKey(new Date()) : formatDateKey(getWeekStart(date));
+    const weekKey = formatDateKey(getWeekStart(date));
+    let expectedDefault = weekKey;
+    if (weekKey === formatDateKey(getWeekStart(new Date()))) expectedDefault = formatDateKey(new Date());
+    if ([1, 2].some(weeks => weekKey === formatDateKey(relativeWeekStart(weeks)))) expectedDefault = weekScheduleKey(weekKey);
     assert.equal(rows.find(row => row.id === independentId).scheduledDate, expectedDefault, 'column tail retains its independent date default');
     await dashboard.splitTitleToNewTask(source, category, { newTitle: doc('Split'), newContent: emptyDoc });
     assert.equal(rows.find(row => row.id === dashboard.focusTaskId.value).scheduledDate, dateKey);
@@ -222,12 +229,15 @@ try {
     assert.equal(rows.find(task=>task.id==='tue').scheduledDate,date, 'Next week picker assigns each weekday');
   }
 
-  const { relativeWeekStart } = await import('../src/utils/categoryUtils.js');
   const twoWeeksDate = formatDateKey(relativeWeekStart(2));
+  const unassignedTwoWeeks = weekScheduleKey(twoWeeksDate);
   rows.push({id:'postpone',page:'dashboard:new',title:doc('Later'),content:tabContent,position:100,updatedAt:1,completedAt:null,recurrence:{type:'notes'}});
   await dashboard.loadDashboard();
+  dashboard.maximizedCategoryId.value = 'new';
   await dashboard.setTaskCategory(dashboard.newTasks.value.find(task=>task.id==='postpone'), 'two-weeks');
-  assert.equal(rows.find(task=>task.id==='postpone').scheduledDate, twoWeeksDate);
+  assert.equal(dashboard.maximizedCategoryId.value, 'new', 'moving out of maximized New tasks keeps it maximized');
+  dashboard.maximizedCategoryId.value = null;
+  assert.equal(rows.find(task=>task.id==='postpone').scheduledDate, unassignedTwoWeeks);
   assert.equal(rows.find(task=>task.id==='postpone').page, 'dashboard:main');
   assert.equal(rows.find(task=>task.id==='postpone').recurrence, null);
   assert.deepEqual(rows.find(task=>task.id==='postpone').content, tabContent, 'postponing never changes text');
@@ -236,11 +246,18 @@ try {
   assert.equal(rows.find(task=>task.id==='postpone').page, 'dashboard:new');
   assert.deepEqual(rows.find(task=>task.id==='postpone').recurrence, {type:'notes'});
   await dashboard.redo();
-  assert.equal(rows.find(task=>task.id==='postpone').scheduledDate, twoWeeksDate);
+  assert.equal(rows.find(task=>task.id==='postpone').scheduledDate, unassignedTwoWeeks);
   const postponedAddition = await dashboard.createTask('dashboard:main',doc('Later addition'),emptyDoc,101,'two-weeks');
-  assert.equal(rows.find(task=>task.id===postponedAddition).scheduledDate, twoWeeksDate);
+  assert.equal(rows.find(task=>task.id===postponedAddition).scheduledDate, unassignedTwoWeeks);
   await dashboard.applyTaskMove(dashboard.mainTasks.value.find(task=>task.id==='tue'), `week-${twoWeeksDate}`, 102);
-  assert.equal(rows.find(task=>task.id==='tue').scheduledDate, twoWeeksDate, 'column drops use the same postponement date');
+  assert.equal(rows.find(task=>task.id==='tue').scheduledDate, unassignedTwoWeeks, 'column drops use the same week-only value');
+  const explicitMonday = await dashboard.createTask('dashboard:main',doc('Monday addition'),emptyDoc,103,`day-${twoWeeksDate}`);
+  assert.equal(rows.find(task=>task.id===explicitMonday).scheduledDate, twoWeeksDate);
+  await dashboard.setTaskCategory(dashboard.findTaskById('postpone'), 'next-week');
+  const unassignedNextWeek = weekScheduleKey(nextDays[0]);
+  assert.equal(rows.find(task=>task.id==='postpone').scheduledDate, unassignedNextWeek);
+  const below = await dashboard.createTaskBelow(dashboard.findTaskById('postpone'), nextWeekId);
+  assert.equal(rows.find(task=>task.id===below).scheduledDate, unassignedNextWeek, 'Enter inherits an unassigned week');
 
   rows.length = 0;
   const persistentGroupIds = ['group-a', 'group-b', 'group-c'];
@@ -254,10 +271,31 @@ try {
   await dashboard.changeTaskGroup(findGroupRow(middle), new Set(persistentGroupIds), 'create');
   const groupId = findGroupRow(first).groupId;
   assert.ok(groupId);
-  await assert.rejects(dashboard.setTaskCategory(findGroupRow(middle), 'uncategorized'), /Detach/);
+  await dashboard.setTaskCategory(findGroupRow(middle), 'uncategorized');
+  assert.equal(findGroupRow(middle).groupId, null);
+  assert.equal(findGroupRow(first).groupId, groupId);
+  await dashboard.undo();
   await dashboard.setTaskCategory(persistentGroupIds.map(findGroupRow), 'uncategorized');
   assert.deepEqual(dashboard.taskGroupRows(findGroupRow(first)).map(row => [row.id, row.groupId]),
     persistentGroupIds.map(id => [id, groupId]));
+  dashboard.maximizedCategoryId.value = 'uncategorized';
+  const movedDay = nextDays[2];
+  afterMoveWrite = async () => {
+    await dashboard.loadDashboard();
+    assert.deepEqual(dashboard.mainCategories.value.find(category => category.id === 'uncategorized')?.tasks, [],
+      'a reload after the write but before its response keeps the maximized column available');
+  };
+  try {
+    await dashboard.setTaskCategory(persistentGroupIds.map(findGroupRow), `day-${movedDay}`);
+  } finally {
+    afterMoveWrite = null;
+  }
+  assert.equal(dashboard.maximizedCategoryId.value, 'uncategorized');
+  assert.deepEqual(dashboard.mainCategories.value.find(category => category.id === 'uncategorized').tasks, []);
+  assert.ok(persistentGroupIds.every(id => findGroupRow(id).scheduledDate === movedDay && findGroupRow(id).groupId === groupId));
+  await dashboard.undo();
+  assert.ok(persistentGroupIds.every(id => findGroupRow(id).scheduledDate === null));
+  dashboard.maximizedCategoryId.value = null;
   await dashboard.changeTaskGroup(findGroupRow(middle), new Set([middle]), 'detach');
   assert.equal(findGroupRow(middle).groupId, null);
   assert.ok(findGroupRow(middle).position > findGroupRow(last).position);

@@ -25,6 +25,8 @@ Menus use the same small radius and a subtle shadow. Menu headings use 600 weigh
 
 The focused task has a 2px left rail connected to its existing full-width 1px toolbar line. Both are decorations outside layout; focus, blur, dragging, pending saves and menu state must not change task width, height, wrapping or hit targets. The task bar still appears only for the focused task and still has backgrounds only behind its date and controls.
 
+When a Dashboard task toolbar reaches the column header, it ends just before the maximize or restore button. Both column and task controls stay clickable.
+
 Task row padding is 1px vertically in Dashboard, People, Search and History. Read-only rows lose their former extra padding. Subcontent lists share a 12px indent per nesting level in every tab, reclaiming the former 27px Dashboard/People indent. Visible completion checkboxes are 10px within their unchanged 12px hit area, centered on the first title line. The narrow whole-task grip remains 8px.
 
 Do not add whitespace to achieve a modern appearance: preserve task gaps, line height, column widths, header heights and Settings group indentation. Narrow windows must not inherit the legacy 20px content padding or 12px navigation gap. Do not transform text or add text-origin correction.
