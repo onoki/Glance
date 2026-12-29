@@ -14,13 +14,13 @@ public sealed partial class TaskRepository
         return await command.ExecuteScalarAsync(token) is long completedAt ? new HistoryCursor(completedAt, taskId) : null;
     }
 
-    public Task<int> MoveCompletedToHistoryAsync(long startOfToday, CancellationToken cancellationToken) =>
-        ArchiveCompletedAsync(startOfToday, previousDays: false, cancellationToken);
+    public Task<int> MoveCompletedToHistoryAsync(CancellationToken cancellationToken) =>
+        ArchiveCompletedAsync(null, cancellationToken);
 
     public Task<int> ArchivePreviousCompletionsAsync(long startOfToday, CancellationToken cancellationToken) =>
-        ArchiveCompletedAsync(startOfToday, previousDays: true, cancellationToken);
+        ArchiveCompletedAsync(startOfToday, cancellationToken);
 
-    private async Task<int> ArchiveCompletedAsync(long cutoff, bool previousDays, CancellationToken token)
+    private async Task<int> ArchiveCompletedAsync(long? cutoff, CancellationToken token)
     {
         await using var connection = new SqliteConnection(_paths.ConnectionString);
         await connection.OpenAsync(token);
@@ -30,19 +30,19 @@ public sealed partial class TaskRepository
         await using (var update = connection.CreateCommand())
         {
             update.Transaction = transaction;
-            update.CommandText = $"""
+            update.CommandText = """
                 UPDATE tasks
                 SET history_archived_at = $now,
                     updated_at = MAX(updated_at + 1, $now)
                 WHERE completed_at IS NOT NULL
-                  AND completed_at {(previousDays ? "<" : ">=")} $cutoff
+                  AND ($cutoff IS NULL OR completed_at < $cutoff)
                   AND history_archived_at IS NULL
                   AND deleted_at IS NULL
                   AND page IN ($newPage, $mainPage, $peoplePage)
                 RETURNING id;
                 """;
             update.Parameters.AddWithValue("$now", now);
-            update.Parameters.AddWithValue("$cutoff", cutoff);
+            update.Parameters.AddWithValue("$cutoff", (object?)cutoff ?? DBNull.Value);
             update.Parameters.AddWithValue("$newPage", TaskPages.DashboardNew);
             update.Parameters.AddWithValue("$mainPage", TaskPages.DashboardMain);
             update.Parameters.AddWithValue("$peoplePage", TaskPages.PeopleMain);

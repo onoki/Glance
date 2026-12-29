@@ -105,10 +105,8 @@
         :on-load-older-history="loadOlderHistory"
         :on-retry-history="retryHistory"
         :on-move-completed-to-history="moveCompletedToHistory"
-        :on-complete="toggleComplete"
+        :on-reopened="loadHistory"
         :on-delete="deleteTask"
-        :noop="noop"
-        :noop-async="noopAsync"
         :on-load-send-events="loadTaskSendEvents"
         :on-dismiss-send-marker="dismissSendMarker"
         :navigation-target="historyNavigationTarget"
@@ -409,12 +407,16 @@ const clearSourceNavigation = () => {
   peopleNavigationTarget.value = null;
 };
 
-const selectTab = (tab) => {
+const selectTab = async (tab) => {
   if (taskClipboard.busy.value) return;
   if (startupSafety.value.recoveryMode && tab !== "Settings") {
     return;
   }
   const enteringHistory = tab === "History" && (activeTab.value !== tab || searchReturnContext.value);
+  if ((tab !== activeTab.value || enteringHistory)
+    && (activeTab.value === "History" || activeTab.value === "People")
+    && (saveSummary.value.dirty || saveSummary.value.saving)
+    && !(await flushAllSaves()).ok) return;
   clearSourceNavigation();
   activeTab.value = tab;
   if (enteringHistory) loadHistory({ taskId: null, reset: true });
@@ -462,6 +464,7 @@ const openSearchSource = async (result) => {
 };
 
 const returnToSearch = async () => {
+  if (!(await flushAllSaves()).ok) return;
   const taskId = searchReturnContext.value?.taskId;
   historyNavigationTarget.value = null;
   peopleNavigationTarget.value = null;

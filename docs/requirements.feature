@@ -145,7 +145,8 @@ Feature: History view
     And the tasks remain in the history list under their completion dates
     And repeated archiving is idempotent
     And People notes retain their person attribution and can be restored to that person's list
-    And open notes, earlier completions, and deleted notes are unchanged
+    And any earlier pending completions are archived with their original completion timestamps
+    And open and deleted notes are unchanged
 
   Scenario: Restoring a completed task from history
     Given I am on the history tab
@@ -161,6 +162,27 @@ Feature: History view
     When I load older tasks
     Then earlier entries appear below the current entries under their completion dates
     And opening an older result from Search shows its task directly
+
+  Scenario: Catch up completions after Glance was closed overnight
+    Given unarchived tasks were completed on an earlier local date
+    When I start Glance
+    Then those tasks appear as archived in History on their original completion dates
+    And today's pending completions remain available in their active lists
+
+  Scenario: Read and amend completed notes
+    Given I have a completed task in History or in People Past notes
+    When I open the note
+    Then it shows a checked box and readable title and subcontent without completion strikethrough
+    When I edit the title or subcontent
+    Then the edit is saved on the same task and its completion date is preserved
+    When I clear the checkbox
+    Then the task returns to its original active list with my edits
+
+  Scenario: Reach People notes in a small window
+    Given a directory of enough people to overflow the header in a small window
+    When I open People
+    Then I can scroll and filter the names within the directory area
+    And the selected person's controls and notes remain reachable
 
 
 Feature: Search

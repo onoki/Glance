@@ -60,7 +60,7 @@ const props = defineProps({
   },
   onSplitToNewTask: {
     type: Function,
-    required: true
+    default: null
   },
   onKeyDown: {
     type: Function,
@@ -329,7 +329,7 @@ const editorRef = useEditor({
           return true;
         }
         if (event.shiftKey) {
-          if (isOutermostListItem(editor)) {
+          if (props.onSplitToNewTask && isOutermostListItem(editor)) {
             const splitPayload = splitAtSelection(editor);
             if (splitPayload) {
               void Promise.resolve(props.onSplitToNewTask({

@@ -36,7 +36,7 @@ try {
   const mountHistory = () => {
     const app = renderer.createApp({ render: () => h(History, {
       historyBars: [{count:1}], historyScale: [], historySeries: [], historyGroups: [],
-      onMoveCompletedToHistory: noop, onComplete: noop, onDelete: noop, noop, noopAsync: noop,
+      onMoveCompletedToHistory: noop, onReopened: noop, onDelete: noop,
       onLoadOlderHistory: noop, onRetryHistory: noop,
       onLoadSendEvents: noop, onDismissSendMarker: noop
     }) });

@@ -16,7 +16,8 @@ const url = new URL('../src/components/TaskItem.vue', import.meta.url);
 let script = compileScript(parse(await readFile(url, 'utf8')).descriptor, { id: 'title-enter-safety' }).content;
 script = script.replace(/import (\w+) from "[^"\n]+\.vue";/g, 'const $1 = {};')
   .replace(/from "([^"]+)"/g, (_, s) => `from ${JSON.stringify(s.startsWith('.') ? new URL(s, url).href : import.meta.resolve(s))}`);
-const { default: TaskItem } = await import(`data:text/javascript;base64,${Buffer.from(script).toString('base64')}`);
+const taskItemModule = `data:text/javascript;base64,${Buffer.from(script).toString('base64')}`;
+const { default: TaskItem } = await import(taskItemModule);
 const node = type => ({ type, children: [], parent: null });
 const renderer = createRenderer({
   createElement: node, createText: () => node('text'), createComment: () => node('comment'),
@@ -275,5 +276,50 @@ try {
       } finally { app.unmount(); await saveCoordinator.flushAll(); await nextTick(); }
     }
   }
+
+  const completedUrl = new URL('../src/components/CompletedTaskItem.vue', import.meta.url);
+  let completedScript = compileScript(parse(await readFile(completedUrl, 'utf8')).descriptor,
+    { id: 'completed-note', inlineTemplate: true }).content;
+  completedScript = completedScript.replace(/from "([^"]+)"/g, (_, specifier) => {
+    const resolved = specifier === './TaskItem.vue' ? taskItemModule : specifier.startsWith('.')
+      ? new URL(specifier, completedUrl).href : import.meta.resolve(specifier);
+    return `from ${JSON.stringify(resolved)}`;
+  });
+  const { default: CompletedTaskItem } = await import(`data:text/javascript;base64,${Buffer.from(completedScript).toString('base64')}`);
+  const archived = { id: 'completed-note', page: 'people:main', ownerPersonId: 'original-person', updatedAt: 10,
+    completedAt: 2, historyArchivedAt: 3, isPrivate: true, title, content: empty };
+  const writes = [];
+  globalThis.fetch = async (path, request) => {
+    assert.equal(path, '/api/tasks/completed-note');
+    assert.equal(request.method, 'PUT');
+    const payload = JSON.parse(request.body);
+    assert.equal(payload.baseUpdatedAt, archived.updatedAt + writes.length, 'each write uses the acknowledged revision');
+    writes.push(payload);
+    return { ok: true, json: async () => ({ updatedAt: archived.updatedAt + writes.length }) };
+  };
+  let completedState, reopened = 0, contentFocus;
+  TaskItem.render = () => {
+    const instance = getCurrentInstance();
+    completedState = instance.setupState;
+    assert.equal(instance.props.editWithinTask, true);
+    assert.equal(instance.props.readOnly, false);
+    completedState.contentEditorRef = { focusListItem: (...args) => { contentFocus = args; } };
+    return h('task');
+  };
+  const completedApp = renderer.createApp({ render: () => h(CompletedTaskItem, { task: archived, onReopened: () => { reopened++; } }) });
+  try {
+    completedApp.mount(node('root'));
+    completedState.handleTitleKeydown({ key: 'Enter', preventDefault() {} }, null);
+    await settle();
+    assert.deepEqual(contentFocus, [0, 'start'], 'an archived title can open its first subcontent line');
+    completedState.content = subcontent;
+    completedState.handleContentDirty();
+    await completedState.toggleComplete({ target: { checked: false } });
+    assert.deepEqual(writes.at(-2).content, subcontent, 'checkbox saves rich subcontent before reopening');
+    assert.equal(writes.at(-2).isPrivate, true);
+    assert.equal(Object.hasOwn(writes.at(-2), 'completedAt'), false, 'document edits preserve completion');
+    assert.deepEqual(writes.at(-1), { baseUpdatedAt: 12, completedAt: null }, 'reopen only changes completion');
+    assert.equal(reopened, 1);
+  } finally { completedApp.unmount(); await saveCoordinator.flushAll(); }
 } finally { for (const [key, value] of Object.entries(globals)) globalThis[key] = value; }
 console.log(`Title Enter safety: ${cases} category/row cases, rich/selected splits, slow/failed writes, typing during creation and Undo/Redo`);

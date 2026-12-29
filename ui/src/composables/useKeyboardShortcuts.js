@@ -20,6 +20,11 @@ export const useKeyboardShortcuts = (options) => {
     }
     if ((event.ctrlKey || event.metaKey) && !event.altKey) {
       const key = event.key.toLowerCase();
+      if (event.target?.closest?.(".completed-note .ProseMirror") && ["z", "y", "r"].includes(key)) {
+        // The archived note's editor owns its text history.
+        if (key === "r") event.preventDefault();
+        return;
+      }
       if (key === "z" && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();

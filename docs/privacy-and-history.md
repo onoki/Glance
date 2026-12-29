@@ -18,9 +18,11 @@ History opens with the newest 24 tasks. **Load older tasks** appends the next ba
 
 Amber portions of the activity bars show completions pending a move to history. Manual and automatic archiving change those portions to the regular bar color. The bar's date and total height stay the same.
 
-**Move completed to history** removes today’s completed Dashboard and People notes from active lists. It records a separate archive timestamp and preserves completion time, person, schedule, privacy and documents. Repeating it is harmless. Unchecking a History task clears both completion and archive timestamps and restores it to its original list.
+**Move completed to history** archives pending Dashboard and People completions, including any from earlier days. It records an archive timestamp and preserves the original completion time, person, schedule, privacy and documents. Repeating it is harmless.
 
-At local midnight, prior-day completions are archived automatically. Focus and visibility checks catch up after sleep or hibernation; a timer also retries after clock changes. Pending saves settle first. Failed saves or archive requests leave the day checkpoint unchanged for retry. Active-list queries also exclude earlier completions at startup. Midnight calculations use the timezone offset at that midnight, rather than the offset later in the day, which can differ on daylight-saving transition days.
+After a healthy startup and at local midnight, prior-day completions are archived automatically. Startup also catches up when Glance was closed at midnight. Focus and visibility checks handle sleep or hibernation, and a timer retries after clock changes. Pending saves settle first during a running session. Failed saves or archive requests leave the day checkpoint available for retry. Midnight calculations use the timezone offset at the day boundary to handle daylight-saving changes.
+
+History and **Past notes** in People allow editing the title and subcontent with normal autosave and revision checks. Press Enter in a completed title to add a subcontent line. Both views display the notes in regular text with checked boxes, and explicitly formatted text keeps its formatting. Unchecking saves pending edits, clears completion and archive timestamps, and returns the note to its original Dashboard column or person’s active list.
 
 Older builds implemented manual archiving by rewriting completion time to the end of yesterday. That explains activity moving to another day. The new archive field prevents this going forward. An already overwritten original completion instant cannot be reliably reconstructed, so the migration preserves existing dates rather than guessing.
 
@@ -36,5 +38,6 @@ Send uses one multi-select menu. People includes **Send to Dashboard** first, fo
 - `taskCategoryMove.test.js`, `privacy.test.js`: shared TaskItem conceal/reveal/save, window blur, global mode, unified Send and source highlight duration.
 - `taskSafety.test.js`, `taskClipboard.test.js`: privacy during structural history and whole-task copying.
 - `externalLinkActivation.test.js`: pre-focus destinations, native-navigation cancellation, editing, keyboard/middle clicks, background drops and failures.
-- `dayRollover.test.js`, `HistoryPrivacyTests.cs`: midnight/wake recovery, retries, DST, archive idempotence, preserved completion days and additive migration.
+- `dayRollover.test.js`, `HistoryPrivacyTests.cs`: midnight and wake recovery, retries, DST, archive idempotence, preserved completion days and additive migration. A server startup test checks that an older completion stops counting as pending before History is served and that today's completion stays pending.
+- `RepositoryTests.cs`: manual archiving clears earlier pending completions and keeps completion dates, ownership and documents.
 - `PersonSendingTests.cs`, `PortableExportTests.cs`: batched destinations, copy privacy, full export coverage and collapsed HTML disclosures.

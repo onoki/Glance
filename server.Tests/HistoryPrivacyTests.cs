@@ -1,10 +1,63 @@
 using Glance.Server;
 using Microsoft.Data.Sqlite;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace Glance.Server.Tests;
 
 public sealed class HistoryPrivacyTests
 {
+    [Fact]
+    public async Task ServerStartupArchivesMissedDaysBeforeServingHistory()
+    {
+        await using var fixture = TestAppFixture.Create();
+        var priorDay = EndpointHelpers.GetStartOfToday() - 1;
+        var older = await fixture.Tasks.CreateTaskAsync(new(TaskPages.DashboardMain,
+            TestAppFixture.CreateTitle("Completed before Glance closed"), TestAppFixture.CreateContent("Keep this"),
+            1, null, null, Completed: true), default);
+        // Simulate data left on disk by a previous session that missed midnight.
+        // Writing via the current update API would archive an earlier completion immediately.
+        await using (var connection = new SqliteConnection(fixture.Paths.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE tasks SET completed_at = $priorDay WHERE id = $id;";
+            command.Parameters.AddWithValue("$priorDay", priorDay);
+            command.Parameters.AddWithValue("$id", older.TaskId);
+            await command.ExecuteNonQueryAsync();
+        }
+        Assert.Null(Assert.Single(await fixture.Tasks.GetHistoryTasksAsync(default)).HistoryArchivedAt);
+
+        var today = await fixture.Tasks.CreateTaskAsync(new(TaskPages.DashboardMain,
+            TestAppFixture.CreateTitle("Completed today"), TestAppFixture.CreateContent("Keep pending"),
+            2, null, null, Completed: true), default);
+
+        await using var server = await ServerHost.StartAsync(fixture.Paths.AppRoot, port: 0, CancellationToken.None);
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(Assert.Single(server.Urls)) };
+            var history = await client.GetFromJsonAsync<HistoryResponse>("/api/history");
+            Assert.NotNull(history);
+            var tasks = history.Groups.SelectMany(group => group.Tasks).ToArray();
+            var archived = Assert.Single(tasks, task => task.Id == older.TaskId);
+            Assert.Equal(priorDay, archived.CompletedAt);
+            Assert.NotNull(archived.HistoryArchivedAt);
+            var pending = Assert.Single(tasks, task => task.Id == today.TaskId);
+            Assert.Equal(today.CompletedAt, pending.CompletedAt);
+            Assert.Null(pending.HistoryArchivedAt);
+
+            Assert.NotNull(history.Stats);
+            Assert.Contains(history.Stats, day => day.Date == EndpointHelpers.FormatDate(priorDay)
+                && day.Count == 1 && day.PendingCount == 0);
+            Assert.Contains(history.Stats, day => day.Date == EndpointHelpers.FormatDate(today.CompletedAt)
+                && day.Count == 1 && day.PendingCount == 1);
+        }
+        finally
+        {
+            await server.StopAsync();
+        }
+    }
+
     [Fact]
     public async Task HistoryPagesHaveStableBoundariesAndCanStartAtASearchResult()
     {
@@ -99,8 +152,8 @@ public sealed class HistoryPrivacyTests
         Assert.Equal(before.Select(day => (day.Date, day.Count)), afterRollover.Select(day => (day.Date, day.Count)));
         Assert.Equal(new[] { 0, 3 }, afterRollover.Select(day => day.PendingCount));
         Assert.Equal(0, await app.Tasks.ArchivePreviousCompletionsAsync(start, default));
-        Assert.Equal(3, await app.Tasks.MoveCompletedToHistoryAsync(start, default));
-        Assert.Equal(0, await app.Tasks.MoveCompletedToHistoryAsync(start, default));
+        Assert.Equal(3, await app.Tasks.MoveCompletedToHistoryAsync(default));
+        Assert.Equal(0, await app.Tasks.MoveCompletedToHistoryAsync(default));
         var afterManualMove = await app.Tasks.GetHistoryStatsAsync(start - 86400000, default);
         Assert.Equal(before.Select(day => day with { PendingCount = 0 }), afterManualMove);
         var history = await app.Tasks.GetHistoryTasksAsync(default);
@@ -127,6 +180,47 @@ public sealed class HistoryPrivacyTests
         Assert.Null(restored.HistoryArchivedAt);
         Assert.True(restored.IsPrivate);
         Assert.Equal(5, (await app.Tasks.GetHistoryStatsAsync(start - 86400000, default)).Sum(day => day.Count));
+    }
+
+    [Fact]
+    public async Task EditingAndReopeningCompletedPersonNotesPreserveOwnershipAndClearArchiveOnReopen()
+    {
+        await using var app = TestAppFixture.Create();
+        var person = await app.People.CreatePersonAsync("Person", default);
+        var start = EndpointHelpers.GetStartOfToday();
+        var created = await app.Tasks.CreateTaskAsync(new(TaskPages.PeopleMain, TestAppFixture.CreateTitle("Old note"),
+            TestAppFixture.CreateContent("Original body"), 1, null, null, person.Id, IsPrivate: true), default);
+
+        var earlierCompletion = JsonSerializer.SerializeToElement(start - 1000);
+        var stamped = await app.Tasks.UpdateTaskAsync(created.TaskId,
+            new(created.UpdatedAt, null, null, null, null, null, null, CompletedAt: earlierCompletion), default);
+        var archived = Assert.Single(await app.Tasks.GetPersonTasksAsync(person.Id, start, default, past: true));
+        Assert.NotNull(stamped);
+        Assert.NotNull(archived.HistoryArchivedAt);
+
+        var revisedBody = TestAppFixture.CreateContent("Original body with a follow-up");
+        var edited = await app.Tasks.UpdateTaskAsync(created.TaskId,
+            new(archived.UpdatedAt, TestAppFixture.CreateTitle("Revised note"), revisedBody, null, null, null, null), default);
+        var inHistory = Assert.Single(await app.Tasks.GetHistoryTasksAsync(default));
+        Assert.NotNull(edited);
+        Assert.Equal(archived.CompletedAt, inHistory.CompletedAt);
+        Assert.Equal(archived.HistoryArchivedAt, inHistory.HistoryArchivedAt);
+        Assert.Equal(person.Id, inHistory.OwnerPersonId);
+        Assert.Equal(archived.Position, inHistory.Position);
+        Assert.True(inHistory.IsPrivate);
+        Assert.Equal(revisedBody.GetRawText(), inHistory.Content.GetRawText());
+
+        var noCompletion = JsonSerializer.SerializeToElement<object?>(null);
+        await Assert.ThrowsAsync<TaskWriteConflictException>(() => app.Tasks.UpdateTaskAsync(created.TaskId,
+            new(archived.UpdatedAt, null, null, null, null, null, null, CompletedAt: noCompletion), default));
+        await app.Tasks.UpdateTaskAsync(created.TaskId,
+            new(inHistory.UpdatedAt, null, null, null, null, null, null, CompletedAt: noCompletion), default);
+        var reopened = Assert.Single(await app.Tasks.GetPersonTasksAsync(person.Id, start, default));
+        Assert.Equal(created.TaskId, reopened.Id);
+        Assert.Null(reopened.CompletedAt);
+        Assert.Null(reopened.HistoryArchivedAt);
+        Assert.Equal(revisedBody.GetRawText(), reopened.Content.GetRawText());
+        Assert.Empty(await app.Tasks.GetPersonTasksAsync(person.Id, start, default, past: true));
     }
 
     [Theory]

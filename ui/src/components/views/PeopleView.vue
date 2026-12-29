@@ -109,7 +109,7 @@
         </details>
         <button type="button" class="ghost" @click="renamePerson">Rename</button>
         <button type="button" class="ghost" @click="archivePerson">Archive</button>
-        <button type="button" class="tab past-notes-toggle" :class="{ active: showPast }" :aria-pressed="showPast" @click="showPast = !showPast">Past notes</button>
+        <button type="button" class="tab past-notes-toggle" :class="{ active: showPast }" :aria-pressed="showPast" @click="togglePastNotes">Past notes</button>
       </header>
 
       <div v-if="showPast" class="person-task-list task-list" aria-label="Past notes">
@@ -118,10 +118,9 @@
         <p v-else-if="!pastGroups.length" class="empty-message">No past notes for this person.</p>
         <section v-for="group in pastGroups" :key="group.date" class="past-note-group">
           <h3 class="history-date">{{ group.date }}</h3>
-          <TaskItem
+          <CompletedTaskItem
             v-for="task in group.tasks" :key="task.id" :task="task"
-            read-only :allow-toggle="false" :allow-delete="false" :show-owner-person="false"
-            v-bind="pastNoteHandlers"
+            :show-owner-person="false" :on-reopened="refreshAfterReopen"
           />
         </section>
       </div>
@@ -188,6 +187,7 @@ import { createTaskClipboardAdapter } from "../../services/taskClipboardAdapter.
 import { taskClipboard } from "../../services/taskClipboard.js";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import TaskItem from "../TaskItem.vue";
+import CompletedTaskItem from "../CompletedTaskItem.vue";
 import {
   createPerson,
   createPersonTag,
@@ -227,10 +227,9 @@ const pastGroups = ref([]);
 const pastLoading = ref(false);
 const pastError = ref("");
 let pastRequest = 0;
-const noop = () => {};
-const pastNoteHandlers = {
-  onSave: noop, onComplete: noop, onDirty: noop, onCreateBelow: noop, onTabToPrevious: noop,
-  onSplitToNewTask: noop, onFocusPrevTaskFromTitle: noop, onFocusNextTaskFromContent: noop, onDelete: noop
+const flushPastEdits = async () => !showPast.value || (await flushAllSaves()).ok;
+const togglePastNotes = async () => {
+  if (await flushPastEdits()) showPast.value = !showPast.value;
 };
 const loadPastNotes = async () => {
   const request = ++pastRequest;
@@ -345,6 +344,11 @@ const peopleClipboard = createTaskClipboardAdapter({
     });
   }
 });
+
+const refreshAfterReopen = async () => {
+  await loadPastNotes();
+  await loadTasks();
+};
 const clipboardTarget = () => selectedId.value ? {
   adapter: peopleClipboard,
   snapshot: () => ({ page: 'people:main', ownerPersonId: selectedId.value, position: 0 })
@@ -373,7 +377,7 @@ const loadDirectory = async () => {
 };
 
 const selectPerson = async (id) => {
-  if (taskClipboard.busy.value) return;
+  if (taskClipboard.busy.value || !(await flushPastEdits())) return;
   archiveNavigationNotice.value = "";
   archivedNavigationPersonId.value = null;
   viewMode.value = "person";
@@ -381,7 +385,8 @@ const selectPerson = async (id) => {
   await loadTasks(id);
 };
 
-const showArchive = () => {
+const showArchive = async () => {
+  if (!(await flushPastEdits())) return;
   archiveNavigationNotice.value = "";
   archivedNavigationPersonId.value = null;
   viewMode.value = "archived";
@@ -434,7 +439,7 @@ const applyNavigationTarget = async (target) => {
 
 const addPerson = async () => {
   const name = window.prompt("Person name");
-  if (!name?.trim()) return;
+  if (!name?.trim() || !(await flushPastEdits())) return;
   const person = await createPerson(name.trim());
   await loadDirectory();
   selectedId.value = person.id;
@@ -452,7 +457,7 @@ const renamePerson = async () => {
 
 const archivePerson = async () => {
   const person = selectedPerson.value;
-  if (!person || !window.confirm(`Archive ${person.displayName}? Notes and history will be preserved.`)) return;
+  if (!person || !window.confirm(`Archive ${person.displayName}? Notes and history will be preserved.`) || !(await flushPastEdits())) return;
   await updatePerson(person.id, { archived: true });
   await loadDirectory();
   await loadTasks();
@@ -635,11 +640,11 @@ defineExpose({ undo: undoFromShortcut, redo: redoFromShortcut, clipboardTarget }
   width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   padding: 0;
 }
 
-.people-quick-filter { width: 130px; min-width: 80px; font: inherit; font-size: var(--font-size-body); }
+.people-quick-filter { width: 130px; min-width: 80px; max-width: 100%; font: inherit; font-size: var(--font-size-body); }
 
 .archive-navigation-notice {
   color: var(--text-main);
@@ -658,6 +663,7 @@ defineExpose({ undo: undoFromShortcut, redo: redoFromShortcut, clipboardTarget }
 
 .people-navigation {
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   gap: 4px;
   padding: 3px 4px;
@@ -668,17 +674,21 @@ defineExpose({ undo: undoFromShortcut, redo: redoFromShortcut, clipboardTarget }
 .people-tabs {
   display: flex;
   align-items: stretch;
+  align-content: flex-start;
   gap: 1px;
   min-width: 0;
   flex: 1;
   flex-wrap: wrap;
+  max-height: min(20vh, 68px);
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
 .people-navigation > .ghost { flex: 0 0 auto; font-family: inherit; font-size: var(--font-size-meta); font-weight: 400; }
 .person-tab { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .person-tab-shell { max-width: 100%; min-width: 0; }
 .person-tag-dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; border: 1px solid #0003; }
-.people-tag-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 2px 4px; font-size: var(--font-size-meta); }
+.people-tag-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 2px 4px; font-size: var(--font-size-meta); max-height: min(10vh, 30px); overflow: auto; scrollbar-width: thin; }
 .people-tag-legend-item { display: inline-flex; align-items: center; gap: 3px; line-height: 1; }
 .people-tag-label { display: inline-block; line-height: 1; }
 
@@ -699,13 +709,15 @@ defineExpose({ undo: undoFromShortcut, redo: redoFromShortcut, clipboardTarget }
 .person-panel {
   display: flex;
   flex: 1;
-  min-height: 0;
+  min-height: min(64px, 30vh);
   flex-direction: column;
   padding: 2px 0 0 4px;
 }
 
 .person-controls {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   justify-content: flex-start;
   align-items: center;
   gap: 3px;
@@ -777,4 +789,13 @@ defineExpose({ undo: undoFromShortcut, redo: redoFromShortcut, clipboardTarget }
 .archived-tags { display: block; color: var(--text-muted); font-size: var(--font-size-meta); margin-top: 2px; }
 .empty-message, .people-empty { color: var(--text-muted); font-size: var(--font-size-meta); }
 .people-empty { padding: 8px; }
+
+@media (max-width: 480px) {
+  .people-navigation {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .people-quick-filter { min-width: 0; }
+  .people-tabs { grid-column: 1 / -1; }
+}
 </style>

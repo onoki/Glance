@@ -113,7 +113,10 @@ public sealed partial class TaskRepository
                 is_private = $isPrivate,
                 group_id = $groupId,
                 completed_at = $completedAt,
-                history_archived_at = CASE WHEN $completedAt IS NULL THEN NULL ELSE history_archived_at END,
+                history_archived_at = CASE
+                    WHEN $completedAt IS NULL THEN NULL
+                    WHEN $completedAt < $startOfToday THEN COALESCE(history_archived_at, $updatedAt)
+                    ELSE history_archived_at END,
                 send_marker_dismissed_at = CASE WHEN $dismissSendMarker THEN $updatedAt ELSE send_marker_dismissed_at END,
                 updated_at = $updatedAt
             WHERE id = $id
@@ -134,6 +137,7 @@ public sealed partial class TaskRepository
         command.Parameters.AddWithValue("$isPrivate", isPrivate ? 1 : 0);
         command.Parameters.AddWithValue("$groupId", (object?)groupId ?? DBNull.Value);
         command.Parameters.AddWithValue("$completedAt", (object?)completedAt ?? DBNull.Value);
+        command.Parameters.AddWithValue("$startOfToday", EndpointHelpers.GetStartOfToday());
         command.Parameters.AddWithValue("$dismissSendMarker", dismissSendMarker);
         return await command.ExecuteNonQueryAsync();
     }

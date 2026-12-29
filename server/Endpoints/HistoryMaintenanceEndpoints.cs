@@ -16,7 +16,7 @@ internal static class HistoryMaintenanceEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
-            var moved = await tasks.MoveCompletedToHistoryAsync(EndpointHelpers.GetStartOfToday(), token);
+            var moved = await tasks.MoveCompletedToHistoryAsync(token);
             return Results.Ok(new { moved });
         });
     }

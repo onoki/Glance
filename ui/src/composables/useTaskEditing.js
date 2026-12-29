@@ -164,7 +164,29 @@ export const useTaskEditing = (options) => {
     return true;
   };
 
-  const isPlainArrow = event => !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
+  const isUnmodifiedKey = event => !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
+
+  const prependSubcontentLine = () => {
+    options.revealContent?.();
+    const reuse = isSingleEmptyBullet(contentRef.value);
+    if (!reuse) {
+      const doc = normalizeContent(contentRef.value);
+      const bullet = { type: "listItem", content: [{ type: "paragraph" }] };
+      const [first, ...rest] = doc.content;
+      const blocks = first?.type === "bulletList"
+        ? [{ ...first, content: [bullet, ...first.content] }, ...rest]
+        : [{ type: "bulletList", content: [bullet] }, ...(isDocEmptyJson(doc) ? [] : doc.content)];
+      contentRef.value = { ...doc, content: blocks };
+      options.onContentChanged?.();
+    }
+    pendingSubcontentFocus = true;
+    void nextTick().then(() => {
+      contentEditorRef.value?.focusListItem(0, "start");
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { pendingSubcontentFocus = false; });
+      else pendingSubcontentFocus = false;
+      if (!reuse) void saveNow(true);
+    });
+  };
 
   const handleTitleKeydown = (event, editor) => {
     if (handleHorizontalArrow(event, editor, "title")) return true;
@@ -176,13 +198,15 @@ export const useTaskEditing = (options) => {
       if (!props.allowToggle) {
         return true;
       }
-      void saveNow().then((saved) => {
+      if (options.onToggleComplete) {
+        void options.onToggleComplete();
+      } else void saveNow().then((saved) => {
         if (saved !== false) props.onComplete(currentTaskSnapshot());
       });
       return true;
     }
     if (event.key === "Backspace" || event.key === "Delete") {
-      if (isTitleEmpty(editor) && isContentEmpty(null)) {
+      if (props.allowDelete !== false && isTitleEmpty(editor) && isContentEmpty(null)) {
         event.preventDefault();
         (options.onDelete || props.onDelete)(props.task, { direction: event.key === "Delete" ? "forward" : "backward" });
         return true;
@@ -203,6 +227,12 @@ export const useTaskEditing = (options) => {
         return join(event, () => props.onMergeToPrevious(currentTaskSnapshot()));
       }
     }
+    if (props.editWithinTask && isUnmodifiedKey(event) && (event.key === "Enter" || event.key === "Tab")) {
+      event.preventDefault();
+      if (!pendingSubcontentFocus) prependSubcontentLine();
+      return true;
+    }
+    if (props.editWithinTask && (event.key === "Tab" || event.key === "Enter")) return false;
     if (event.key === "Tab" && pendingSubcontentFocus) {
       event.preventDefault();
       return true; // The new first bullet has no preceding sibling to indent beneath.
@@ -241,13 +271,13 @@ export const useTaskEditing = (options) => {
       });
     }
 
-    if (isPlainArrow(event) && event.key === "ArrowDown" && atVerticalDocumentEdge(editor, "down")) {
+    if (isUnmodifiedKey(event) && event.key === "ArrowDown" && atVerticalDocumentEdge(editor, "down")) {
       event.preventDefault();
       if (hasSubcontent.value) contentEditorRef.value?.focusListItem(0, "end");
       else props.onFocusNextTaskFromContent(props.task, verticalCaretIntent(editor));
       return true;
     }
-    if (isPlainArrow(event) && event.key === "ArrowUp" && atVerticalDocumentEdge(editor, "up")) {
+    if (isUnmodifiedKey(event) && event.key === "ArrowUp" && atVerticalDocumentEdge(editor, "up")) {
       event.preventDefault();
       props.onFocusPrevTaskFromTitle(props.task, verticalCaretIntent(editor));
       return true;
@@ -324,20 +354,7 @@ export const useTaskEditing = (options) => {
       const reuse = isSingleEmptyBullet(contentRef.value);
       if (editor && editor.state.selection.empty && isSelectionAtEnd(editor) && (hasSubcontent.value || reuse)) {
         event.preventDefault();
-        options.revealContent?.();
-        if (!reuse) {
-          const content = JSON.parse(JSON.stringify(normalizeContent(contentRef.value)));
-          content.content[0].content.unshift({ type: "listItem", content: [{ type: "paragraph" }] });
-          contentRef.value = content;
-          options.onContentChanged?.();
-        }
-        pendingSubcontentFocus = true;
-        void nextTick().then(() => {
-          contentEditorRef.value?.focusListItem(0, "start");
-          if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { pendingSubcontentFocus = false; });
-          else pendingSubcontentFocus = false;
-          if (!reuse) void saveNow(true);
-        });
+        prependSubcontentLine();
         return true;
       }
       saveNow();
@@ -372,7 +389,7 @@ export const useTaskEditing = (options) => {
         titleEditorRef.value?.focus();
         return true;
       }
-      if (isContentEmpty(editor) && isTitleEmpty(null)) {
+      if (props.allowDelete !== false && isContentEmpty(editor) && isTitleEmpty(null)) {
         event.preventDefault();
         (options.onDelete || props.onDelete)(props.task, { direction: event.key === "Delete" ? "forward" : "backward" });
         return true;
@@ -385,12 +402,12 @@ export const useTaskEditing = (options) => {
         return true;
       }
     }
-    if (isPlainArrow(event) && event.key === "ArrowDown" && atVerticalDocumentEdge(editor, "down")) {
+    if (isUnmodifiedKey(event) && event.key === "ArrowDown" && atVerticalDocumentEdge(editor, "down")) {
       event.preventDefault();
       props.onFocusNextTaskFromContent(props.task, verticalCaretIntent(editor));
       return true;
     }
-    if (isPlainArrow(event) && event.key === "ArrowUp" && atVerticalDocumentEdge(editor, "up")) {
+    if (isUnmodifiedKey(event) && event.key === "ArrowUp" && atVerticalDocumentEdge(editor, "up")) {
       event.preventDefault();
       const position = lastParagraph(titleRef.value)?.end || 1;
       titleEditorRef.value?.focus({ from: position, to: position });

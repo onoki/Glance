@@ -88,6 +88,7 @@ public static class ServerHost
         var maintenance = app.Services.GetRequiredService<MaintenanceService>();
         if (startupInfo.Healthy)
         {
+            await tasks.ArchivePreviousCompletionsAsync(EndpointHelpers.GetStartOfToday(), cancellationToken);
             await tasks.GenerateRecurringTasksAsync(TimeProvider.Now, cancellationToken);
             _ = Task.Run(() => maintenance.RunStartupMaintenanceAsync(TimeProvider.Now, CancellationToken.None));
         }

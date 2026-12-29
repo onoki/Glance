@@ -131,7 +131,7 @@ public sealed class RepositoryTests
     }
 
     [Fact]
-    public async Task History_MoveCompletedToHistory_MovesOnlyTodayTasks()
+    public async Task History_MoveCompletedToHistory_AlsoClearsOlderBacklog()
     {
         await using var app = TestAppFixture.Create();
         var todayTask = await app.Tasks.CreateTaskAsync(new TaskCreateRequest(
@@ -168,8 +168,8 @@ public sealed class RepositoryTests
             await command.ExecuteNonQueryAsync();
         }
 
-        var moved = await app.Tasks.MoveCompletedToHistoryAsync(startOfToday, CancellationToken.None);
-        Assert.Equal(1, moved);
+        var moved = await app.Tasks.MoveCompletedToHistoryAsync(CancellationToken.None);
+        Assert.Equal(2, moved);
 
         await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(app.Paths.ConnectionString))
         {
@@ -206,8 +206,8 @@ public sealed class RepositoryTests
             }
         }
 
-        Assert.Equal(3, await app.Tasks.MoveCompletedToHistoryAsync(startOfToday, CancellationToken.None));
-        Assert.Equal(0, await app.Tasks.MoveCompletedToHistoryAsync(startOfToday, CancellationToken.None));
+        Assert.Equal(6, await app.Tasks.MoveCompletedToHistoryAsync(CancellationToken.None));
+        Assert.Equal(0, await app.Tasks.MoveCompletedToHistoryAsync(CancellationToken.None));
         await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(app.Paths.ConnectionString))
         {
             await connection.OpenAsync();

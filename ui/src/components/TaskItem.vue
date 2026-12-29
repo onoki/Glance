@@ -6,7 +6,7 @@
     @click="handleTaskClick"
     @keydown="actionDismissal.interact($event)"
     @keydown.esc="closeTaskMenus"
-    :class="{ completed: !!task.completedAt, 'task-highlight': highlightFlash, 'has-task-selector': !!clipboardAdapter && !readOnly, 'whole-task-selected': wholeTaskSelected, 'task-group-hover': groupHovered, 'actions-dismissed': actionsDismissed, 'task-dragging': dragging }"
+    :class="{ completed: !!task.completedAt && !editWithinTask, 'completed-note': editWithinTask, 'task-highlight': highlightFlash, 'has-task-selector': !!clipboardAdapter && !readOnly, 'whole-task-selected': wholeTaskSelected, 'task-group-hover': groupHovered, 'actions-dismissed': actionsDismissed, 'task-dragging': dragging }"
     :draggable="false"
     :data-task-id="task.id"
     :tabindex="privateSubcontent ? 0 : undefined"
@@ -209,7 +209,7 @@
             v-model="content"
             :editable="!readOnly && !clipboardBusy"
             :on-dirty="handleContentDirty"
-            :on-split-to-new-task="handleSplitToNewTask"
+            :on-split-to-new-task="editWithinTask ? null : handleSplitToNewTask"
             :on-key-down="handleContentKeydown"
             :on-focus="handleContentFocus"
             :on-blur="handleContentBlur"
@@ -264,6 +264,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  editWithinTask: Boolean,
   allowToggle: {
     type: Boolean,
     default: true
@@ -892,6 +893,7 @@ const { handleTitleKeydown, handleContentKeydown } = useTaskEditing({
   getTaskSnapshot: snapshot,
   props,
   onDelete: handleDelete,
+  onToggleComplete: props.editWithinTask ? () => toggleComplete() : undefined,
   revealContent: () => {
     forceSubcontent.value = true;
     if (privacyHidden.value) revealPrivateTask(props.task.id);
@@ -914,6 +916,7 @@ const toggleComplete = async (event) => {
   }
   const saved = await saveNow();
   if (!saved) {
+    if (event?.target) event.target.checked = !!props.task.completedAt;
     window.alert("Could not save the latest edits before changing completion.");
     return;
   }
@@ -1264,7 +1267,7 @@ watch(
 watch(
   () => props.task,
   (task) => {
-    if (!task || dirty.value) {
+    if (!task || dirty.value || task.updatedAt < updatedAt.value) {
       return;
     }
     title.value = task.title;

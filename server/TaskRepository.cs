@@ -266,11 +266,15 @@ public sealed partial class TaskRepository
             restore.CommandText = """
                 UPDATE tasks
                 SET deleted_at = NULL,
+                    history_archived_at = CASE
+                        WHEN completed_at < $startOfToday THEN COALESCE(history_archived_at, $updatedAt)
+                        ELSE history_archived_at END,
                     updated_at = $updatedAt
                 WHERE id = $id
                   AND deleted_at IS NOT NULL;
                 """;
             restore.Parameters.AddWithValue("$updatedAt", now);
+            restore.Parameters.AddWithValue("$startOfToday", EndpointHelpers.GetStartOfToday());
             restore.Parameters.AddWithValue("$id", taskId);
             if (await restore.ExecuteNonQueryAsync(cancellationToken) == 0)
             {

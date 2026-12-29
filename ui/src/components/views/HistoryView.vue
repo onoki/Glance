@@ -38,25 +38,13 @@
         <section v-for="group in historyGroups" :key="group.date" class="history-group">
           <h3 class="history-date">{{ group.date }}</h3>
           <div class="task-list">
-            <TaskItem
+            <CompletedTaskItem
               v-for="task in group.tasks"
               :key="task.id"
               :task="task"
-              :read-only="true"
-              :allow-toggle="true"
-              :allow-delete="true"
-              :focus-title-id="null"
-              :focus-content-target="null"
               :highlight-id="navigationTarget?.taskId || null"
               :highlight-nonce="navigationTarget?.nonce || 0"
-              :on-save="noop"
-              :on-complete="onComplete"
-              :on-dirty="noop"
-              :on-create-below="noop"
-              :on-tab-to-previous="noopAsync"
-              :on-split-to-new-task="noop"
-              :on-focus-prev-task-from-title="noop"
-              :on-focus-next-task-from-content="noop"
+              :on-reopened="onReopened"
               :on-delete="onDelete"
               :on-load-send-events="onLoadSendEvents"
               :on-dismiss-send-marker="onDismissSendMarker"
@@ -77,7 +65,7 @@
 
 <script setup>
 import { nextTick, ref, watch } from "vue";
-import TaskItem from "../TaskItem.vue";
+import CompletedTaskItem from "../CompletedTaskItem.vue";
 
 const props = defineProps({
   historyBars: {
@@ -105,19 +93,11 @@ const props = defineProps({
     type: Function,
     required: true
   },
-  onComplete: {
+  onReopened: {
     type: Function,
     required: true
   },
   onDelete: {
-    type: Function,
-    required: true
-  },
-  noop: {
-    type: Function,
-    required: true
-  },
-  noopAsync: {
     type: Function,
     required: true
   },

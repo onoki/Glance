@@ -38,7 +38,7 @@ The Status Updates feature has been retired. Existing report files and metadata 
 
 Backup verification, restore behavior, retention, and recovery mode are documented in [docs/data-safety.md](docs/data-safety.md). The neutral exit bundle is documented in [docs/data-portability.md](docs/data-portability.md).
 
-Useful editor shortcuts include Ctrl+B/Ctrl+I for formatting, Ctrl+K for web or file links, Ctrl+F for Search, and Ctrl+Z/Ctrl+Y for session undo/redo. Alt+Shift+D or Ctrl+Shift+D inserts today's local date (`YYYY-MM-DD`) in task titles and subcontent in Dashboard and People, replacing any selection and leaving the caret after the date. In an editable note, Ctrl+click opens a hyperlink; links in read-only Search and History views open with a normal click.
+Useful editor shortcuts include Ctrl+B/Ctrl+I for formatting, Ctrl+K for web or file links, Ctrl+F for Search, and Ctrl+Z/Ctrl+Y for undo and redo. Alt+Shift+D or Ctrl+Shift+D inserts today's local date (`YYYY-MM-DD`) in editable task titles and subcontent, replacing any selection and leaving the caret after the date. In an editable note, Ctrl+click opens a hyperlink. Links in read-only Search open with a normal click.
 
 In Dashboard and People, the narrow dotted handle beside a task's checkbox selects its title and all subtasks. Drag that same handle to reorder the task. Ctrl-click adds/removes tasks; Shift-click selects a range. Ctrl+C/Ctrl+X copies/cuts whole selected tasks and Ctrl+V pastes below the focused task. Ctrl+Shift+Space selects a task from its editor, and Escape returns to text editing. Each task-group cut or paste has one Undo step. See [whole-task clipboard](docs/task-clipboard-proposal.md) for attachment and destination behavior.
 
@@ -62,9 +62,9 @@ This week, Next week, and In two weeks use full weekday headings with scheduling
 
 In subcontent, Ctrl+1 cycles through an empty box, a checked box, and no box. A checked box at the start of a paragraph strikes through its text as you type or paste.
 
-History opens with the latest 24 tasks. Use **Load older tasks** to see earlier completions, or open a Search result directly in History. The activity chart covers the full 180 days. Amber portions show completions pending a move to history. The Move completed button includes notes from both Dashboard and People and keeps their original completion day. Prior-day completions leave active lists at local midnight or on first focus after sleep. [Privacy and history](docs/privacy-and-history.md)
+History opens with the latest 24 tasks. Use **Load older tasks** to see earlier completions, or open a Search result directly in History. Edit completed notes in History or in People’s **Past notes**. Both views use regular text for completed notes and keep their checkboxes available for reopening. The 180-day activity chart marks pending completions in amber. **Move completed to history** clears the backlog, and startup and day rollover automatically archive earlier completions. [Privacy and history](docs/privacy-and-history.md)
 
-Navigation is Dashboard, People, Search, History (Alt+1–4). Search focuses its field on entry. People has a name filter (Esc clears; Enter selects the first match), creation dates in the focused task bar, and direct Send a copy to other people or tag groups. Pending-save dots float in a permanent narrow title gutter to keep wrapping stable.
+Navigation is Dashboard, People, Search, History (Alt+1–4). Search focuses its field on entry. In People, the name list scrolls within a compact area so notes stay reachable in small windows. The name filter supports Escape to clear and Enter to select the first match. The focused note’s action bar shows its creation date and can send a copy to other people or tag groups.
 
 Use the lock in a focused task’s controls to mark its subcontent private; the top-bar lock enables/disables concealment for flagged tasks in that window. Privacy starts on each launch, reveals the focused task, and hides it again on task/window blur. Titles remain visible. This is screen privacy; saved data, clipboard and exports keep the complete content.
 
